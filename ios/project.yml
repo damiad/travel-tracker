@@ -1,0 +1,27 @@
+name: TravelTracker
+options:
+  bundleIdPrefix: com.damiad
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  SWIFT_VERSION: "5.0"
+targets:
+  TravelTracker:
+    type: application
+    platform: iOS
+    sources:
+      - TravelTracker
+    info:
+      path: TravelTracker/Info.plist
+      properties:
+        CFBundleDisplayName: Travel Tracker
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSPhotoLibraryUsageDescription: Travel Tracker reads the location and date of your photos to list the cities you have visited. Photos stay on your phone.
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.damiad.traveltracker
+      TARGETED_DEVICE_FAMILY: "1"
+      CODE_SIGN_STYLE: Automatic
+      DEVELOPMENT_TEAM: ""
