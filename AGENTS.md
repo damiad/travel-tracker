@@ -52,7 +52,8 @@ npm run build        # tsc -b && vite build; must pass before every commit
 
 ## Git & deployment workflow
 
-- **No pull requests.** Commit directly to `main` and push to `origin/main`. Do not create feature branches or open PRs unless the owner explicitly asks for one.
+- **Finish the job: merge to `main`.** Work on a feature branch named `cursor/<descriptive-name>-0976`, open a PR for the record, then merge it to `main`. A PR must not stay open once the change is done.
+- After merging, delete the feature branch on the remote and locally (`git push origin --delete <branch>`, `git branch -d <branch>`).
 - One logical change per commit, with a descriptive message.
 - Run `npm run build` before committing. Do not commit `node_modules`, `dist`, or `*.tsbuildinfo`.
 - Do not commit photos, exports, or any personal location data. Keep test photos outside the repository.
