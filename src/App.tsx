@@ -1,27 +1,29 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
+  Calendar,
+  Camera,
+  Check,
   Compass,
+  Copy,
   Download,
   Globe2,
   Home,
   MapPin,
+  Plane,
   Route,
   Search,
   Sparkles,
   Trash2,
-  Calendar,
-  Camera,
-  Plane,
 } from 'lucide-react';
 import { DropZone } from './components/DropZone';
 import { WorldMap } from './components/WorldMap';
-import { extractPhotoPoints } from './lib/exif';
+import { extractPhotoPoints, parseImportedText } from './lib/exif';
 import { buildTravelData, getCountryFlag } from './lib/geo';
 import { generateSamplePoints } from './lib/sampleData';
 import { clearSavedPoints, loadSavedPoints, savePoints } from './lib/storage';
 import type { PhotoPoint, ProcessingProgress } from './types';
 
-type Tab = 'journey' | 'cities' | 'countries';
+type Tab = 'all' | 'journey' | 'cities' | 'countries';
 
 const POP_OPTIONS = [
   { label: '100k+ cities', value: 100_000 },
@@ -35,6 +37,19 @@ function formatDateRange(startMs: number, endMs: number): string {
   const s = new Date(startMs).toLocaleDateString('en-US', opts);
   const e = new Date(endMs).toLocaleDateString('en-US', opts);
   return s === e ? s : `${s} – ${e}`;
+}
+
+function isoDateOffsetYears(yearsBack: number): string {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - yearsBack);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function todayIso(): string {
+  return isoDateOffsetYears(0);
 }
 
 function downloadTextFile(filename: string, content: string, mime: string) {
@@ -58,12 +73,15 @@ export default function App() {
   const [isSample, setIsSample] = useState<boolean>(initial.isSample);
   const [minPopulation, setMinPopulation] = useState<number>(250_000);
   const [homeCityKey, setHomeCityKey] = useState<string>('');
-  const [yearFilter, setYearFilter] = useState<string>('all');
-  const [activeTab, setActiveTab] = useState<Tab>('journey');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<Tab>('all');
   const [selectedCityKey, setSelectedCityKey] = useState<string | null>(null);
   const [showRoute, setShowRoute] = useState<boolean>(true);
   const [citySearch, setCitySearch] = useState<string>('');
   const [importNote, setImportNote] = useState<string | null>(null);
+  const [copiedList, setCopiedList] = useState<boolean>(false);
+  const abortRef = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState<ProcessingProgress>({
     total: 0,
     processed: 0,
@@ -77,21 +95,13 @@ export default function App() {
       buildTravelData(points, {
         minPopulation,
         homeCityKey: homeCityKey || null,
-        yearFilter,
+        dateFrom,
+        dateTo,
       }),
-    [points, minPopulation, homeCityKey, yearFilter],
+    [points, minPopulation, homeCityKey, dateFrom, dateTo],
   );
 
-  const handleFilesSelected = async (files: File[]) => {
-    setImportNote(null);
-    const { points: extracted, skipped } = await extractPhotoPoints(files, setProgress);
-    if (extracted.length === 0) {
-      setImportNote(
-        `Scanned ${files.length} files, but none had GPS coordinates in their EXIF metadata.`,
-      );
-      return;
-    }
-
+  const mergeNewPoints = (extracted: PhotoPoint[], note: string) => {
     setPoints((prev) => {
       const base = isSample ? [] : prev;
       const seen = new Set(base.map((p) => p.id));
@@ -107,11 +117,70 @@ export default function App() {
     });
     setIsSample(false);
     setSelectedCityKey(null);
-    setImportNote(
-      `Added ${extracted.length} geotagged photo${extracted.length === 1 ? '' : 's'}${
-        skipped > 0 ? ` (${skipped} without GPS skipped)` : ''
-      }.`,
+    setDateFrom('');
+    setDateTo('');
+    setImportNote(note);
+  };
+
+  const handleFilesSelected = async (files: File[]) => {
+    setImportNote(null);
+
+    // Also allow dropping/selecting a single JSON or CSV/TXT export file
+    if (
+      files.length === 1 &&
+      /\.(json|csv|txt)$/i.test(files[0].name)
+    ) {
+      const text = await files[0].text();
+      handleTextImported(text);
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const { points: extracted, skipped, cancelled } = await extractPhotoPoints(
+      files,
+      setProgress,
+      controller.signal,
     );
+
+    if (cancelled && extracted.length === 0) {
+      setImportNote('Scan cancelled.');
+      return;
+    }
+
+    if (extracted.length === 0) {
+      setImportNote(
+        `Scanned ${files.length} files, but none had GPS coordinates in their EXIF metadata.`,
+      );
+      return;
+    }
+
+    mergeNewPoints(
+      extracted,
+      `${cancelled ? 'Stopped early — added' : 'Added'} ${extracted.length} geotagged photo${
+        extracted.length === 1 ? '' : 's'
+      }${skipped > 0 ? ` (${skipped} without GPS skipped)` : ''}.`,
+    );
+  };
+
+  const handleTextImported = (text: string) => {
+    const parsed = parseImportedText(text);
+    if (parsed.length === 0) {
+      setImportNote(
+        'Could not find any coordinates in the pasted data. Expected "lat, lon, date" lines or JSON.',
+      );
+      return;
+    }
+    mergeNewPoints(
+      parsed,
+      `Imported ${parsed.length} geotagged point${parsed.length === 1 ? '' : 's'}.`,
+    );
+  };
+
+  const handleCancelProcessing = () => {
+    abortRef.current?.abort();
   };
 
   const handleLoadSample = () => {
@@ -119,7 +188,8 @@ export default function App() {
     setPoints(sample);
     setIsSample(true);
     setHomeCityKey('');
-    setYearFilter('all');
+    setDateFrom('');
+    setDateTo('');
     setSelectedCityKey(null);
     setImportNote(null);
     savePoints(sample, true);
@@ -129,16 +199,40 @@ export default function App() {
     setPoints([]);
     setIsSample(false);
     setHomeCityKey('');
-    setYearFilter('all');
+    setDateFrom('');
+    setDateTo('');
     setSelectedCityKey(null);
     setImportNote(null);
     clearSavedPoints();
   };
 
+  const handleCopyCitiesList = async () => {
+    const text = travel.cities
+      .map(
+        (c) =>
+          `${getCountryFlag(c.countryCode)} ${c.cityName}, ${c.countryName} (${c.visitCount} ${
+            c.visitCount === 1 ? 'visit' : 'visits'
+          }, ${c.totalDays}d)`,
+      )
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedList(true);
+      window.setTimeout(() => setCopiedList(false), 2000);
+    } catch {
+      // Ignore clipboard write errors
+    }
+  };
+
   const handleExportMarkdown = () => {
+    const rangeLabel =
+      dateFrom || dateTo
+        ? `${dateFrom || travel.minDate} to ${dateTo || travel.maxDate}`
+        : 'All time';
     const lines: string[] = [
       '# My Travel Cities',
       '',
+      `- **Date range:** ${rangeLabel}`,
       `- **Countries:** ${travel.countries.length}`,
       `- **Cities:** ${travel.cities.length}`,
       `- **Visits:** ${travel.visits.length}`,
@@ -169,6 +263,10 @@ export default function App() {
   const handleExportJson = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
+      dateRange: {
+        from: dateFrom || travel.minDate || null,
+        to: dateTo || travel.maxDate || null,
+      },
       stats: {
         countries: travel.countries.length,
         cities: travel.cities.length,
@@ -204,6 +302,13 @@ export default function App() {
     }
     return Array.from(groups.entries());
   }, [travel.visits]);
+
+  const isDateFiltered = Boolean(dateFrom || dateTo);
+
+  const applyYearPreset = (year: string) => {
+    setDateFrom(`${year}-01-01`);
+    setDateTo(`${year}-12-31`);
+  };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -243,11 +348,24 @@ export default function App() {
             <button
               type="button"
               disabled={travel.cities.length === 0}
+              onClick={handleCopyCitiesList}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white disabled:opacity-40 cursor-pointer"
+            >
+              {copiedList ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-sky-400" />
+              )}
+              {copiedList ? 'Copied!' : 'Copy Cities'}
+            </button>
+            <button
+              type="button"
+              disabled={travel.cities.length === 0}
               onClick={handleExportMarkdown}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white disabled:opacity-40 cursor-pointer"
             >
               <Download className="h-3.5 w-3.5 text-sky-400" />
-              Export List (.md)
+              Export (.md)
             </button>
             <button
               type="button"
@@ -272,13 +390,122 @@ export default function App() {
         </header>
 
         {/* Dropzone */}
-        <DropZone onFilesSelected={handleFilesSelected} progress={progress} />
+        <DropZone
+          onFilesSelected={handleFilesSelected}
+          onTextImported={handleTextImported}
+          onCancelProcessing={handleCancelProcessing}
+          progress={progress}
+        />
 
         {importNote && (
           <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-200">
             {importNote}
           </div>
         )}
+
+        {/* Date Range Filter Bar */}
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+                <Calendar className="h-3.5 w-3.5 text-sky-400" />
+                Date Range
+              </span>
+
+              <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-slate-300">
+                <span className="text-slate-500">From</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  min={travel.minDate || undefined}
+                  max={dateTo || travel.maxDate || undefined}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  className="bg-transparent text-slate-100 focus:outline-none [color-scheme:dark]"
+                />
+              </label>
+
+              <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-slate-300">
+                <span className="text-slate-500">To</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || travel.minDate || undefined}
+                  max={travel.maxDate || undefined}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  className="bg-transparent text-slate-100 focus:outline-none [color-scheme:dark]"
+                />
+              </label>
+
+              {isDateFiltered && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFrom('');
+                    setDateTo('');
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+
+            {/* Quick Date Presets */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                  !isDateFiltered
+                    ? 'bg-sky-500 text-slate-950'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                All time
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFrom(isoDateOffsetYears(1));
+                  setDateTo(todayIso());
+                }}
+                className="rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-700 cursor-pointer"
+              >
+                Last 1y
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFrom(isoDateOffsetYears(3));
+                  setDateTo(todayIso());
+                }}
+                className="rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-700 cursor-pointer"
+              >
+                Last 3y
+              </button>
+              {travel.years.map((y) => {
+                const active = dateFrom === `${y}-01-01` && dateTo === `${y}-12-31`;
+                return (
+                  <button
+                    key={y}
+                    type="button"
+                    onClick={() => applyYearPreset(y)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                      active
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {y}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
 
         {/* KPI Cards */}
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -325,7 +552,12 @@ export default function App() {
               Photos Mapped
             </div>
             <div className="mt-1.5 text-2xl font-bold text-white">
-              {points.length.toLocaleString()}
+              {travel.filteredPhotoCount.toLocaleString()}
+              {isDateFiltered && (
+                <span className="ml-1.5 text-xs font-normal text-slate-500">
+                  / {points.length.toLocaleString()}
+                </span>
+              )}
             </div>
           </div>
         </section>
@@ -360,11 +592,12 @@ export default function App() {
         <section className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             {/* Tabs */}
-            <div className="inline-flex rounded-xl border border-slate-800 bg-slate-900 p-1">
+            <div className="inline-flex flex-wrap rounded-xl border border-slate-800 bg-slate-900 p-1">
               {(
                 [
-                  { id: 'journey', label: `Journey (${travel.visits.length})` },
+                  { id: 'all', label: 'All Ready' },
                   { id: 'cities', label: `Cities (${travel.cities.length})` },
+                  { id: 'journey', label: `Journey (${travel.visits.length})` },
                   { id: 'countries', label: `Countries (${travel.countries.length})` },
                 ] as const
               ).map((tab) => (
@@ -405,7 +638,7 @@ export default function App() {
                 <select
                   value={homeCityKey}
                   onChange={(e) => setHomeCityKey(e.target.value)}
-                  className="bg-transparent font-medium text-slate-100 focus:outline-none cursor-pointer max-w-[150px]"
+                  className="bg-transparent font-medium text-slate-100 focus:outline-none cursor-pointer max-w-[160px]"
                 >
                   <option value="" className="bg-slate-900">
                     Include all cities
@@ -417,34 +650,147 @@ export default function App() {
                   ))}
                 </select>
               </label>
-
-              {travel.years.length > 1 && (
-                <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300">
-                  <select
-                    value={yearFilter}
-                    onChange={(e) => setYearFilter(e.target.value)}
-                    className="bg-transparent font-medium text-slate-100 focus:outline-none cursor-pointer"
-                  >
-                    <option value="all" className="bg-slate-900">
-                      All years
-                    </option>
-                    {travel.years.map((y) => (
-                      <option key={y} value={y} className="bg-slate-900">
-                        {y}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
             </div>
           </div>
+
+          {/* Tab Content: All Ready (Cities + Journey side-by-side) */}
+          {activeTab === 'all' && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              {/* Ready-to-see Cities List */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-white">
+                    All Cities Visited ({travel.cities.length})
+                  </h3>
+                  <span className="text-xs text-slate-500">
+                    {travel.countries.length} countries
+                  </span>
+                </div>
+
+                {travel.cities.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6 text-center text-xs text-slate-400">
+                    No cities in this date range.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {travel.cities.map((city) => {
+                      const isSelected = selectedCityKey === city.cityKey;
+                      return (
+                        <button
+                          key={city.cityKey}
+                          type="button"
+                          onClick={() => setSelectedCityKey(city.cityKey)}
+                          className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                            isSelected
+                              ? 'border-amber-500/50 bg-amber-500/10'
+                              : 'border-slate-800 bg-slate-900/60 hover:border-slate-700 hover:bg-slate-900'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="text-lg shrink-0">
+                              {getCountryFlag(city.countryCode)}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-semibold text-white">
+                                {city.cityName}
+                                <span className="ml-1.5 font-normal text-slate-400">
+                                  {city.countryName}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {formatDateRange(city.firstVisit, city.lastVisit)}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 text-xs">
+                            <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 font-semibold text-sky-300">
+                              {city.visitCount}x
+                            </span>
+                            <span className="text-slate-400">{city.totalDays}d</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Chronological Journey */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-white">
+                    Journey Timeline ({travel.visits.length})
+                  </h3>
+                  <span className="text-xs text-slate-500">Newest first</span>
+                </div>
+
+                {visitsByYear.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6 text-center text-xs text-slate-400">
+                    No trips in this date range.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {visitsByYear.map(([year, yearVisits]) => (
+                      <div key={year} className="space-y-2">
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-bold text-slate-200">
+                            {year}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {yearVisits.length} {yearVisits.length === 1 ? 'stop' : 'stops'}
+                          </span>
+                        </div>
+                        <div className="space-y-2">
+                          {yearVisits.map((visit) => {
+                            const isSelected = selectedCityKey === visit.cityKey;
+                            return (
+                              <button
+                                key={visit.id}
+                                type="button"
+                                onClick={() => setSelectedCityKey(visit.cityKey)}
+                                className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                                  isSelected
+                                    ? 'border-amber-500/50 bg-amber-500/10'
+                                    : 'border-slate-800 bg-slate-900/60 hover:border-slate-700 hover:bg-slate-900'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="text-lg shrink-0">
+                                    {getCountryFlag(visit.countryCode)}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="truncate text-sm font-semibold text-white">
+                                      {visit.cityName}
+                                      <span className="ml-1.5 font-normal text-slate-400">
+                                        {visit.countryName}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] text-slate-400">
+                                      {formatDateRange(visit.startDate, visit.endDate)}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="rounded-lg bg-slate-800/80 px-2 py-0.5 text-xs font-medium text-slate-200 shrink-0">
+                                  {visit.days}d
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Tab Content: Journey */}
           {activeTab === 'journey' && (
             <div className="space-y-6">
               {visitsByYear.length === 0 ? (
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-8 text-center text-sm text-slate-400">
-                  No trips yet. Select photos above or load the sample journey.
+                  No trips in this date range. Adjust the dates or import photos above.
                 </div>
               ) : (
                 visitsByYear.map(([year, yearVisits]) => (

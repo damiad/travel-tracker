@@ -48,30 +48,72 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+/**
+ * Snap a coordinate to the best major city:
+ * - If one or more cities above `minPopulation` lie within 35 km, pick the most populous one
+ *   (so photos around a metro area snap to the major city rather than bouncing between suburbs).
+ * - Otherwise pick the nearest city above `minPopulation`.
+ */
 export function findNearestMajorCity(
   lat: number,
   lon: number,
   minPopulation: number,
 ): MajorCity {
-  let best: MajorCity = ALL_CITIES[0];
-  let bestScore = Infinity;
+  const METRO_RADIUS_KM = 35;
+  let bestInMetro: MajorCity | null = null;
+  let nearest: MajorCity = ALL_CITIES[0];
+  let nearestDist = Infinity;
 
   for (let i = 0; i < ALL_CITIES.length; i++) {
     const city = ALL_CITIES[i];
     if (city.population < minPopulation) continue;
 
-    // Fast bounding-box pre-filter (~5 degrees) once we have a reasonable match
     const dLat = Math.abs(city.lat - lat);
-    if (bestScore < 500 && dLat > 6) continue;
+    if (nearestDist < 500 && dLat > 6) continue;
 
     const dist = haversineKm(lat, lon, city.lat, city.lon);
-    if (dist < bestScore) {
-      bestScore = dist;
-      best = city;
+    if (dist <= METRO_RADIUS_KM) {
+      if (!bestInMetro || city.population > bestInMetro.population) {
+        bestInMetro = city;
+      }
+    }
+    if (dist < nearestDist) {
+      nearestDist = dist;
+      nearest = city;
     }
   }
 
-  return best;
+  return bestInMetro ?? nearest;
+}
+
+function toIsoDate(ms: number): string {
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseLocalDateStart(iso: string): number | null {
+  if (!iso) return null;
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0).getTime();
+}
+
+function parseLocalDateEnd(iso: string): number | null {
+  if (!iso) return null;
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999).getTime();
+}
+
+interface RawCluster {
+  latSum: number;
+  lonSum: number;
+  count: number;
+  startDate: number;
+  endDate: number;
 }
 
 export function buildTravelData(
@@ -79,7 +121,8 @@ export function buildTravelData(
   options: {
     minPopulation: number;
     homeCityKey: string | null;
-    yearFilter: string;
+    dateFrom: string;
+    dateTo: string;
   },
 ): {
   visits: CityVisit[];
@@ -87,6 +130,9 @@ export function buildTravelData(
   countries: CountrySummary[];
   totalDistanceKm: number;
   years: string[];
+  minDate: string;
+  maxDate: string;
+  filteredPhotoCount: number;
   detectedHomeCityKey: string | null;
   allCityOptions: { key: string; label: string; photoCount: number }[];
 } {
@@ -97,32 +143,79 @@ export function buildTravelData(
       countries: [],
       totalDistanceKm: 0,
       years: [],
+      minDate: '',
+      maxDate: '',
+      filteredPhotoCount: 0,
       detectedHomeCityKey: null,
       allCityOptions: [],
     };
   }
 
   const sorted = [...points].sort((a, b) => a.timestamp - b.timestamp);
+  const minDate = toIsoDate(sorted[0].timestamp);
+  const maxDate = toIsoDate(sorted[sorted.length - 1].timestamp);
 
-  // Map every photo to its nearest major city
-  const mapped = sorted.map((pt) => {
-    const city = findNearestMajorCity(pt.lat, pt.lon, options.minPopulation);
-    const cityKey = `${city.name}|${city.countryCode}`;
-    return { pt, city, cityKey };
-  });
-
-  // Count photos per city before filtering so we can offer home-city exclusion
-  const cityCounts = new Map<string, { label: string; count: number }>();
   const yearSet = new Set<string>();
-  for (const item of mapped) {
-    yearSet.add(String(new Date(item.pt.timestamp).getFullYear()));
+  for (const pt of sorted) {
+    yearSet.add(String(new Date(pt.timestamp).getFullYear()));
+  }
+  const years = Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+
+  const fromMs = parseLocalDateStart(options.dateFrom);
+  const toMs = parseLocalDateEnd(options.dateTo);
+
+  // Step 1: Spatially + temporally cluster consecutive photos (within 50 km and 5 days)
+  const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
+  const CLUSTER_RADIUS_KM = 50;
+
+  const clusterPoints = (pts: PhotoPoint[]) => {
+    const clusters: RawCluster[] = [];
+    for (const pt of pts) {
+      const last = clusters[clusters.length - 1];
+      if (last && pt.timestamp - last.endDate <= FIVE_DAYS_MS) {
+        const cLat = last.latSum / last.count;
+        const cLon = last.lonSum / last.count;
+        if (haversineKm(cLat, cLon, pt.lat, pt.lon) <= CLUSTER_RADIUS_KM) {
+          last.latSum += pt.lat;
+          last.lonSum += pt.lon;
+          last.count += 1;
+          last.endDate = pt.timestamp;
+          continue;
+        }
+      }
+      clusters.push({
+        latSum: pt.lat,
+        lonSum: pt.lon,
+        count: 1,
+        startDate: pt.timestamp,
+        endDate: pt.timestamp,
+      });
+    }
+    return clusters.map((c) => {
+      const city = findNearestMajorCity(
+        c.latSum / c.count,
+        c.lonSum / c.count,
+        options.minPopulation,
+      );
+      return {
+        cluster: c,
+        city,
+        cityKey: `${city.name}|${city.countryCode}`,
+      };
+    });
+  };
+
+  // Compute allCityOptions from the full dataset so the "Hide home city" dropdown stays stable
+  const allMapped = clusterPoints(sorted);
+  const cityCounts = new Map<string, { label: string; count: number }>();
+  for (const item of allMapped) {
     const prev = cityCounts.get(item.cityKey);
     if (prev) {
-      prev.count += 1;
+      prev.count += item.cluster.count;
     } else {
       cityCounts.set(item.cityKey, {
         label: `${item.city.name}, ${item.city.countryCode}`,
-        count: 1,
+        count: item.cluster.count,
       });
     }
   }
@@ -132,31 +225,32 @@ export function buildTravelData(
     .sort((a, b) => b.photoCount - a.photoCount);
 
   const detectedHomeCityKey = allCityOptions[0]?.key ?? null;
-  const years = Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
 
-  // Filter by year and optional home city
-  const filtered = mapped.filter((item) => {
-    if (options.homeCityKey && item.cityKey === options.homeCityKey) return false;
-    if (options.yearFilter !== 'all') {
-      const y = String(new Date(item.pt.timestamp).getFullYear());
-      if (y !== options.yearFilter) return false;
-    }
+  // Apply date range filter to points, then cluster and snap
+  const dateFilteredPoints = sorted.filter((pt) => {
+    if (fromMs !== null && pt.timestamp < fromMs) return false;
+    if (toMs !== null && pt.timestamp > toMs) return false;
     return true;
   });
 
-  // Group into chronological visits (new visit if city changes OR gap > 5 days)
-  const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
-  const visits: CityVisit[] = [];
+  const mapped = clusterPoints(dateFilteredPoints).filter(
+    (item) => !options.homeCityKey || item.cityKey !== options.homeCityKey,
+  );
 
-  for (const item of filtered) {
+  // Merge consecutive clusters that snapped to the same city within 5 days
+  const visits: CityVisit[] = [];
+  let filteredPhotoCount = 0;
+
+  for (const item of mapped) {
+    filteredPhotoCount += item.cluster.count;
     const last = visits[visits.length - 1];
     if (
       last &&
       last.cityKey === item.cityKey &&
-      item.pt.timestamp - last.endDate <= FIVE_DAYS_MS
+      item.cluster.startDate - last.endDate <= FIVE_DAYS_MS
     ) {
-      last.endDate = item.pt.timestamp;
-      last.photoCount += 1;
+      last.endDate = Math.max(last.endDate, item.cluster.endDate);
+      last.photoCount += item.cluster.count;
       last.days = Math.max(
         1,
         Math.round((last.endDate - last.startDate) / (24 * 60 * 60 * 1000)) + 1,
@@ -165,18 +259,24 @@ export function buildTravelData(
       const distFromPrev = last
         ? Math.round(haversineKm(last.lat, last.lon, item.city.lat, item.city.lon))
         : undefined;
+      const days = Math.max(
+        1,
+        Math.round(
+          (item.cluster.endDate - item.cluster.startDate) / (24 * 60 * 60 * 1000),
+        ) + 1,
+      );
       visits.push({
-        id: `${item.cityKey}-${item.pt.timestamp}`,
+        id: `${item.cityKey}-${item.cluster.startDate}`,
         cityKey: item.cityKey,
         cityName: item.city.name,
         countryCode: item.city.countryCode,
         countryName: getCountryName(item.city.countryCode),
         lat: item.city.lat,
         lon: item.city.lon,
-        startDate: item.pt.timestamp,
-        endDate: item.pt.timestamp,
-        photoCount: 1,
-        days: 1,
+        startDate: item.cluster.startDate,
+        endDate: item.cluster.endDate,
+        photoCount: item.cluster.count,
+        days,
         distanceFromPrevKm: distFromPrev,
       });
     }
@@ -249,6 +349,9 @@ export function buildTravelData(
     countries,
     totalDistanceKm,
     years,
+    minDate,
+    maxDate,
+    filteredPhotoCount,
     detectedHomeCityKey,
     allCityOptions,
   };
