@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   Camera,
@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { DropZone } from './components/DropZone';
 import { WorldMap } from './components/WorldMap';
-import { extractPhotoPoints, parseImportedText } from './lib/exif';
+import { extractPhotoPoints, parseImportedText, parseImportHash } from './lib/exif';
 import { buildTravelData, getCountryFlag } from './lib/geo';
 import { generateSamplePoints } from './lib/sampleData';
 import { clearSavedPoints, loadSavedPoints, savePoints } from './lib/storage';
@@ -178,6 +178,40 @@ export default function App() {
       `Imported ${parsed.length} geotagged point${parsed.length === 1 ? '' : 's'}.`,
     );
   };
+
+  // Auto-import when opened from the 1-tap iPhone Shortcut (#import=...)
+  useEffect(() => {
+    const processHash = () => {
+      const parsed = parseImportHash(window.location.hash);
+      if (!parsed || parsed.length === 0) return;
+
+      setPoints((prev) => {
+        const base = isSample ? [] : prev;
+        const seen = new Set(base.map((p) => p.id));
+        const merged = [...base];
+        for (const p of parsed) {
+          if (!seen.has(p.id)) {
+            seen.add(p.id);
+            merged.push(p);
+          }
+        }
+        savePoints(merged, false);
+        return merged;
+      });
+      setIsSample(false);
+      setSelectedCityKey(null);
+      setDateFrom('');
+      setDateTo('');
+      setImportNote(
+        `Synced ${parsed.length} geotagged photo${parsed.length === 1 ? '' : 's'} from your iPhone!`,
+      );
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    };
+
+    processHash();
+    window.addEventListener('hashchange', processHash);
+    return () => window.removeEventListener('hashchange', processHash);
+  }, [isSample]);
 
   const handleCancelProcessing = () => {
     abortRef.current?.abort();

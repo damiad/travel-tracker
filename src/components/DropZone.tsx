@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ClipboardPaste,
+  Copy,
   FolderOpen,
   ImagePlus,
   Loader2,
@@ -65,8 +67,24 @@ export function DropZone({
   const [showGallerySync, setShowGallerySync] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pasteError, setPasteError] = useState<string | null>(null);
+  const [copiedSyncUrl, setCopiedSyncUrl] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const syncBaseUrl = useMemo(() => {
+    if (typeof window === 'undefined') return 'https://damiad.github.io/travel-tracker/#import=';
+    return `${window.location.origin}${window.location.pathname}#import=`;
+  }, []);
+
+  const handleCopySyncUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(syncBaseUrl);
+      setCopiedSyncUrl(true);
+      window.setTimeout(() => setCopiedSyncUrl(false), 2000);
+    } catch {
+      // Ignore
+    }
+  };
 
   const supportsDesktopFolder = useMemo(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return false;
@@ -208,50 +226,67 @@ export function DropZone({
         </div>
       </div>
 
-      {/* Collapsible Full iPhone Gallery Sync (Apple Shortcut + Paste) */}
+      {/* Collapsible Full iPhone Gallery Sync (1-Tap Apple Shortcut + Auto-Open URL) */}
       {showGallerySync && (
         <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-3 text-xs">
           <div className="space-y-1">
             <div className="font-semibold text-slate-100">
-              Sync your whole iPhone library without selecting picture-by-picture
+              1-Tap iPhone Sync (Set up once, tap 1 icon anytime)
             </div>
             <p className="text-slate-400 leading-relaxed">
-              Safari does not allow any website to read your Apple Photos library automatically.
-              To scan thousands of photos in one tap, run a 4-step Apple Shortcut (Shortcuts has
-              full Photos access) and paste the result here:
+              Create this 4-step Apple Shortcut once and add it to your Home Screen. When you tap
+              it, it reads all your photos&apos; GPS &amp; dates automatically and opens this page
+              with your full map &amp; cities loaded — no selecting picture-by-picture, nothing
+              sent to any server.
             </p>
           </div>
 
-          <ol className="list-decimal list-inside space-y-1 text-slate-300">
+          <ol className="list-decimal list-inside space-y-1.5 text-slate-300">
             <li>
-              In Apple <strong>Shortcuts</strong>, add <strong>Find Photos</strong> (filter by
-              your date range, e.g. last 3 years).
+              Open Apple <strong>Shortcuts</strong> → tap <strong>+</strong> → add{' '}
+              <strong>Find Photos</strong> (optional: filter by Date Taken, e.g. last 2 years).
             </li>
             <li>
-              Add <strong>Repeat with Each</strong> photo → <strong>Text</strong> with:{' '}
+              Add <strong>Repeat with Each</strong> photo → inside it add <strong>Text</strong>:{' '}
               <code className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300">
-                Location (Latitude), Location (Longitude), Date Taken (ISO 8601)
+                Repeat Item (Latitude),Repeat Item (Longitude),Repeat Item (Date Taken → ISO 8601)
               </code>
             </li>
             <li>
-              After the loop, add <strong>Combine Text</strong> (New Lines) →{' '}
-              <strong>Copy to Clipboard</strong>.
+              After the loop, add <strong>Combine Text</strong> (Custom separator:{' '}
+              <code className="rounded bg-slate-800 px-1 text-sky-300">;</code>) →{' '}
+              <strong>URL Encode</strong>.
             </li>
-            <li>Tap the button below to load your entire journey instantly.</li>
+            <li>
+              Add <strong>Open URLs</strong> with:{' '}
+              <code className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 break-all">
+                {syncBaseUrl}
+              </code>
+              followed by <strong>URL Encoded Text</strong>.
+            </li>
           </ol>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
-              onClick={handlePasteClipboard}
+              onClick={handleCopySyncUrl}
               className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 cursor-pointer"
+            >
+              {copiedSyncUrl ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {copiedSyncUrl ? 'Copied Sync URL!' : 'Copy Sync URL'}
+            </button>
+            <button
+              type="button"
+              onClick={handlePasteClipboard}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 cursor-pointer"
             >
               <ClipboardPaste className="h-3.5 w-3.5" />
               Paste from Clipboard
             </button>
-            <span className="text-slate-500">
-              Accepts <code className="text-slate-300">lat, lon, date</code> lines or JSON
-            </span>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">

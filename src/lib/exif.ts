@@ -191,15 +191,27 @@ export function parseImportedText(text: string): PhotoPoint[] {
     }
   }
 
-  // Line-based CSV/TSV: "lat, lon, date" (e.g. from Apple Shortcuts)
-  const lines = trimmed.split(/\r?\n/);
+  // Line-based or semicolon-separated CSV/TSV: "lat, lon, date" (e.g. from Apple Shortcuts)
+  const lines = trimmed.split(/\r?\n|;/);
   lines.forEach((line, idx) => {
     const clean = line.trim();
     if (!clean) return;
-    const parts = clean.split(/[,\t;]/).map((s) => s.trim());
+    const parts = clean.split(/[,\t]/).map((s) => s.trim());
     if (parts.length < 2) return;
     pushEntry(parts[0], parts[1], parts[2] ?? '', idx);
   });
 
   return points;
+}
+
+export function parseImportHash(hash: string): PhotoPoint[] | null {
+  if (!hash) return null;
+  const match = hash.match(/^#import=(.+)$/);
+  if (!match) return null;
+  try {
+    const decoded = decodeURIComponent(match[1]);
+    return parseImportedText(decoded);
+  } catch {
+    return null;
+  }
 }
