@@ -1,1 +1,0 @@
-{"root":["./src/App.tsx","./src/main.tsx","./src/types.ts","./src/components/DropZone.tsx","./src/components/WorldMap.tsx","./src/lib/exif.ts","./src/lib/geo.ts","./src/lib/sampleData.ts","./src/lib/storage.ts"],"version":"5.9.3"}
