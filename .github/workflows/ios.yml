@@ -1,0 +1,59 @@
+name: iOS build
+
+on:
+  push:
+    branches:
+      - main
+      - "cursor/**"
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build for iOS Simulator
+        run: |
+          xcodebuild build \
+            -project TravelTracker.xcodeproj \
+            -scheme TravelTracker \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build unsigned device app
+        run: |
+          xcodebuild archive \
+            -project TravelTracker.xcodeproj \
+            -scheme TravelTracker \
+            -sdk iphoneos \
+            -configuration Release \
+            -archivePath build/TravelTracker.xcarchive \
+            CODE_SIGNING_ALLOWED=NO
+          mkdir -p build/Payload
+          cp -R build/TravelTracker.xcarchive/Products/Applications/TravelTracker.app build/Payload/
+          cd build && zip -qr TravelTracker-unsigned.ipa Payload
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TravelTracker-unsigned-ipa
+          path: ios/build/TravelTracker-unsigned.ipa
+          if-no-files-found: error
