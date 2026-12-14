@@ -6,6 +6,10 @@
   font-family: inherit;
 }
 
+.dark-basemap {
+  filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.95) saturate(0.6);
+}
+
 .leaflet-popup-content-wrapper {
   background: #0f172a;
   color: #f1f5f9;
