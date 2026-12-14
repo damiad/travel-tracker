@@ -57,7 +57,8 @@ npm run build        # tsc -b && vite build; must pass before every commit
 - One logical change per commit, with a descriptive message.
 - Run `npm run build` before committing. Do not commit `node_modules`, `dist`, or `*.tsbuildinfo`.
 - Do not commit photos, exports, or any personal location data. Keep test photos outside the repository.
-- Hosting is through Grok Build's app publishing, not a Git-triggered deploy. Publishing a new version is a separate step that the owner confirms in the publish dialog.
+- **GitHub Pages:** `.github/workflows/pages.yml` builds `dist/` and deploys it on every push to `main`. The Vite `base` is `/travel-tracker/` only when `GITHUB_ACTIONS` is set, so local dev and preview keep serving from `/`. Pages must be enabled in the repository settings with source "GitHub Actions".
+- **Grok Build publishing** is a separate step that the owner confirms in the publish dialog. Visibility (private, team, or public) is chosen there.
 
 ## Conventions for changes
 
