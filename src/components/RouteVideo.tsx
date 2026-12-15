@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Pencil, Play, Square, Video, X } from 'lucide-react';
+import { Download, Pencil, Play, Plus, Square, Trash2, Video, X } from 'lucide-react';
 import { getCountryFlag, getCountryName, searchCities } from '../lib/geo';
 import {
   buildTimeline,
@@ -49,6 +49,18 @@ function formatRange(startMs: number, endMs: number): string {
   return s === e ? s : `${s} – ${e}`;
 }
 
+interface CustomStop {
+  id: string;
+  afterId: string | null;
+  name: string;
+  countryCode: string;
+  countryName: string;
+  lat: number;
+  lon: number;
+  startDate: number;
+  endDate: number;
+}
+
 export function RouteVideo({ visits }: { visits: CityVisit[] }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -63,6 +75,9 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
   const [overrides, setOverrides] = useState<
     Record<string, { name: string; countryCode: string; countryName: string; lat: number; lon: number }>
   >({});
+  const [addedStops, setAddedStops] = useState<CustomStop[]>([]);
+  const [addingAfterId, setAddingAfterId] = useState<string | 'END' | null>(null);
+  const [addQuery, setAddQuery] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [cityQuery, setCityQuery] = useState('');
   const [status, setStatus] = useState<'idle' | 'playing' | 'recording'>('idle');
@@ -71,10 +86,72 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
   const [note, setNote] = useState<string | null>(null);
 
   const cityMatches = useMemo(() => (editingId ? searchCities(cityQuery, 6) : []), [editingId, cityQuery]);
+  const addMatches = useMemo(
+    () => (addingAfterId !== null ? searchCities(addQuery, 6) : []),
+    [addingAfterId, addQuery],
+  );
+
+  const allItems = useMemo(() => {
+    const out: {
+      id: string;
+      cityName: string;
+      countryCode: string;
+      countryName: string;
+      lat: number;
+      lon: number;
+      startDate: number;
+      endDate: number;
+      isCustom: boolean;
+    }[] = [];
+    for (const v of visits) {
+      out.push({
+        id: v.id,
+        cityName: v.cityName,
+        countryCode: v.countryCode,
+        countryName: v.countryName,
+        lat: v.lat,
+        lon: v.lon,
+        startDate: v.startDate,
+        endDate: v.endDate,
+        isCustom: false,
+      });
+      for (const extra of addedStops) {
+        if (extra.afterId === v.id) {
+          out.push({
+            id: extra.id,
+            cityName: extra.name,
+            countryCode: extra.countryCode,
+            countryName: extra.countryName,
+            lat: extra.lat,
+            lon: extra.lon,
+            startDate: extra.startDate,
+            endDate: extra.endDate,
+            isCustom: true,
+          });
+        }
+      }
+    }
+    for (const extra of addedStops) {
+      if (extra.afterId === null) {
+        out.push({
+          id: extra.id,
+          cityName: extra.name,
+          countryCode: extra.countryCode,
+          countryName: extra.countryName,
+          lat: extra.lat,
+          lon: extra.lon,
+          startDate: extra.startDate,
+          endDate: extra.endDate,
+          isCustom: true,
+        });
+      }
+    }
+    return out;
+  }, [visits, addedStops]);
 
   const stops: RouteStop[] = useMemo(
     () =>
-      visits
+      allItems
         .filter((v) => {
           if (excluded.has(v.id)) return false;
           const ov = overrides[v.id];
@@ -95,7 +172,7 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
             endDate: v.endDate,
           };
         }),
-    [visits, excluded, overrides],
+    [allItems, excluded, overrides],
   );
 
   const size = SIZES[aspect];
@@ -351,27 +428,115 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
         </div>
 
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
             <span>
-              {includedStops} of {visits.length} stops · travel into each stop
+              {includedStops} of {allItems.length} stops · travel into each stop
             </span>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setExcluded(new Set());
-                setModes({});
-                setOverrides({});
-                setEditingId(null);
-                setCityQuery('');
-              }}
-              className="text-slate-400 hover:text-white cursor-pointer disabled:opacity-40"
-            >
-              Reset
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setAddingAfterId((prev) => (prev === 'END' ? null : 'END'));
+                  setAddQuery('');
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25 cursor-pointer disabled:opacity-40"
+              >
+                <Plus className="h-3 w-3" />
+                Add place
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setExcluded(new Set());
+                  setModes({});
+                  setOverrides({});
+                  setAddedStops([]);
+                  setAddingAfterId(null);
+                  setAddQuery('');
+                  setEditingId(null);
+                  setCityQuery('');
+                }}
+                className="text-slate-400 hover:text-white cursor-pointer disabled:opacity-40"
+              >
+                Reset
+              </button>
+            </div>
           </div>
+
+          {addingAfterId !== null && (
+            <div className="rounded-xl border border-sky-500/40 bg-slate-950/90 p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-sky-300">
+                  {addingAfterId === 'END'
+                    ? 'Add a place at the end of the route'
+                    : `Insert a place after ${allItems.find((x) => x.id === addingAfterId)?.cityName ?? 'stop'}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingAfterId(null);
+                    setAddQuery('');
+                  }}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <input
+                type="text"
+                value={addQuery}
+                autoFocus
+                placeholder="Search city to add (e.g. Monaco, Doha, Casablanca)..."
+                onChange={(e) => setAddQuery(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              />
+              {addMatches.length > 0 && (
+                <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-800 bg-slate-900 divide-y divide-slate-800/70">
+                  {addMatches.map((c) => (
+                    <button
+                      key={`add|${c.countryCode}|${c.name}|${c.lat}`}
+                      type="button"
+                      onClick={() => {
+                        const anchor =
+                          addingAfterId === 'END'
+                            ? allItems[allItems.length - 1]
+                            : allItems.find((x) => x.id === addingAfterId);
+                        const ts = anchor ? anchor.endDate : Date.now();
+                        setAddedStops((prev) => [
+                          ...prev,
+                          {
+                            id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                            afterId: addingAfterId === 'END' ? null : addingAfterId,
+                            name: c.name,
+                            countryCode: c.countryCode,
+                            countryName: getCountryName(c.countryCode),
+                            lat: c.lat,
+                            lon: c.lon,
+                            startDate: ts,
+                            endDate: ts,
+                          },
+                        ]);
+                        setAddingAfterId(null);
+                        setAddQuery('');
+                      }}
+                      className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-pointer"
+                    >
+                      <span>{getCountryFlag(c.countryCode)}</span>
+                      <span className="font-medium text-white">{c.name}</span>
+                      <span className="text-[11px] text-slate-400">
+                        {getCountryName(c.countryCode)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="max-h-[520px] space-y-1.5 overflow-y-auto pr-1">
-            {visits.map((v, i) => {
+            {allItems.map((v, i) => {
               const included = !excluded.has(v.id);
               const stopIdx = included ? stops.findIndex((s) => s.id === v.id) : -1;
               const isFirst = stopIdx === 0;
@@ -427,6 +592,31 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
                         >
                           {isEditing ? <X className="h-3 w-3" /> : <Pencil className="h-3 w-3" />}
                         </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          title="Insert a place after this stop"
+                          onClick={() => {
+                            setAddingAfterId((prev) => (prev === v.id ? null : v.id));
+                            setAddQuery('');
+                          }}
+                          className="text-slate-400 hover:text-emerald-400 cursor-pointer disabled:opacity-40 shrink-0"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                        {v.isCustom && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            title="Remove added place"
+                            onClick={() =>
+                              setAddedStops((prev) => prev.filter((x) => x.id !== v.id))
+                            }
+                            className="text-slate-400 hover:text-rose-400 cursor-pointer disabled:opacity-40 shrink-0"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                       <div className="truncate text-[11px] text-slate-400">
                         {formatRange(v.startDate, v.endDate)}

@@ -396,13 +396,17 @@ export function buildTravelData(
       const gapAcross = next.startDate - prev.endDate;
 
       // Case 1: Impossible / ghost bounce-back A -> B -> A on the same travel day
-      if (
+      // (e.g. timezone glitch >300 km away, or a <30 min GPS blip; never collapse landmark day trips)
+      const isLandmarkBounce = Boolean(LANDMARK_TOWN_RADII_KM[cur.cityKey]);
+      const bounceDist = haversineKm(prev.lat, prev.lon, cur.lat, cur.lon);
+      const isGhostBounce =
+        !isLandmarkBounce &&
         prev.cityKey === next.cityKey &&
         cur.cityKey !== prev.cityKey &&
         gapAcross <= ONE_DAY_MS &&
-        curDuration < THREE_HOURS_MS &&
-        (cur.photoCount <= 3 || haversineKm(prev.lat, prev.lon, cur.lat, cur.lon) > 300)
-      ) {
+        ((bounceDist > 300 && curDuration < THREE_HOURS_MS) ||
+          (curDuration < 30 * 60 * 1000 && cur.photoCount <= 2));
+      if (isGhostBounce) {
         prev.endDate = Math.max(prev.endDate, next.endDate);
         prev.photoCount += next.photoCount;
         prev.days = Math.max(1, Math.round((prev.endDate - prev.startDate) / ONE_DAY_MS) + 1);
