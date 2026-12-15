@@ -286,7 +286,7 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
   const busy = status !== 'idle';
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-4">
+    <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-3 sm:p-4 space-y-4 overflow-x-hidden">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
           <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-white">
@@ -329,7 +329,7 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
           <div
             className="relative mx-auto w-full overflow-hidden rounded-xl border border-slate-800 bg-slate-950"
             style={{ aspectRatio: `${size.width} / ${size.height}`, maxHeight: 560 }}
@@ -430,8 +430,8 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
           {note && <p className="text-[11px] text-rose-400">{note}</p>}
         </div>
 
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
             <span>
               {includedStops} of {allItems.length} stops · travel into each stop
             </span>
