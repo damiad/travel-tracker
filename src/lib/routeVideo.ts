@@ -287,9 +287,13 @@ function drawLegPath(
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.strokeStyle = style.color;
-  ctx.lineWidth = 3 * unit;
+  ctx.lineWidth = (alpha >= 0.9 ? 4.5 : 3) * unit;
   ctx.lineCap = 'round';
-  ctx.setLineDash(style.dashed ? [14 * unit, 12 * unit] : []);
+  ctx.setLineDash(style.dashed ? [16 * unit, 12 * unit] : []);
+  if (alpha >= 0.9) {
+    ctx.shadowColor = style.color;
+    ctx.shadowBlur = 16 * unit;
+  }
   ctx.beginPath();
   for (let i = 0; i <= steps; i++) {
     const p = pointOnLeg(tl, leg, (toU * i) / steps, cam);
@@ -320,8 +324,11 @@ function drawWorld(ctx: CanvasRenderingContext2D, cam: Camera, W: number, H: num
       ctx.closePath();
     }
   }
-  ctx.fillStyle = '#1b2a44';
+  ctx.fillStyle = '#16263f';
   ctx.fill('evenodd');
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
+  ctx.lineWidth = 1.4 * unit;
+  ctx.stroke();
 
   ctx.beginPath();
   for (let k = kMin; k <= kMax; k++) {
@@ -334,8 +341,8 @@ function drawWorld(ctx: CanvasRenderingContext2D, cam: Camera, W: number, H: num
       });
     }
   }
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-  ctx.lineWidth = 1.2 * unit;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+  ctx.lineWidth = 1.0 * unit;
   ctx.stroke();
   ctx.restore();
 }
@@ -476,9 +483,9 @@ export function drawFrame(ctx: CanvasRenderingContext2D, tl: RouteTimeline, t: n
         : tl.legs.length;
 
   ctx.save();
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#020617');
-  bg.addColorStop(1, '#0b1324');
+  const bg = ctx.createRadialGradient(W * 0.5, H * 0.42, 40 * unit, W * 0.5, H * 0.5, Math.max(W, H) * 0.78);
+  bg.addColorStop(0, '#0c1c36');
+  bg.addColorStop(1, '#030816');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
@@ -501,19 +508,41 @@ export function drawFrame(ctx: CanvasRenderingContext2D, tl: RouteTimeline, t: n
     const p = project(tl.lons[i], stop.lat, cam, W, H);
     const visited = i <= currentIndex;
     const active = i === currentIndex;
+    if (active) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 24 * unit, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      ctx.fill();
+    }
     ctx.beginPath();
-    ctx.arc(p.x, p.y, (active ? 11 : 6) * unit, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, (active ? 11 : 6.5) * unit, 0, Math.PI * 2);
     ctx.fillStyle = visited ? '#38bdf8' : '#475569';
     ctx.fill();
+    if (active) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4.5 * unit, 0, Math.PI * 2);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fill();
+    }
     if (Math.abs(i - currentIndex) <= 1) {
-      ctx.font = `600 ${28 * unit}px ${FONT}`;
+      ctx.font = `600 ${30 * unit}px ${FONT}`;
+      const textW = ctx.measureText(stop.name).width;
+      const padX = 16 * unit;
+      const pillH = 42 * unit;
+      const pillW = textW + padX * 2;
+      const pillX = p.x - pillW / 2;
+      const pillY = p.y - 22 * unit - pillH;
+      roundRect(ctx, pillX, pillY, pillW, pillH, 14 * unit);
+      ctx.fillStyle = active ? 'rgba(15, 23, 42, 0.92)' : 'rgba(2, 6, 23, 0.78)';
+      ctx.fill();
+      ctx.strokeStyle = active ? 'rgba(56, 189, 248, 0.55)' : 'rgba(148, 163, 184, 0.25)';
+      ctx.lineWidth = 1.5 * unit;
+      ctx.stroke();
+
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.lineWidth = 6 * unit;
-      ctx.strokeStyle = 'rgba(2, 6, 23, 0.9)';
-      ctx.strokeText(stop.name, p.x, p.y - 16 * unit);
-      ctx.fillStyle = '#f1f5f9';
-      ctx.fillText(stop.name, p.x, p.y - 16 * unit);
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(stop.name, p.x, pillY + pillH / 2 + 1 * unit);
     }
   });
 

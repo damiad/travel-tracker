@@ -18,6 +18,23 @@ const regionNames =
     ? new Intl.DisplayNames(['en'], { type: 'region' })
     : null;
 
+export function searchCities(query: string, limit = 8): MajorCity[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const prefix: MajorCity[] = [];
+  const contains: MajorCity[] = [];
+  for (const city of ALL_CITIES) {
+    const lower = city.name.toLowerCase();
+    if (lower.startsWith(q)) {
+      prefix.push(city);
+      if (prefix.length >= limit) break;
+    } else if (contains.length < limit && lower.includes(q)) {
+      contains.push(city);
+    }
+  }
+  return [...prefix, ...contains].slice(0, limit);
+}
+
 export function getCountryName(code: string): string {
   if (!code) return 'Unknown';
   try {
