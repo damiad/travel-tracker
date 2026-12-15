@@ -18,6 +18,23 @@ const regionNames =
     ? new Intl.DisplayNames(['en'], { type: 'region' })
     : null;
 
+export function searchCities(query: string, limit = 8): MajorCity[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const prefix: MajorCity[] = [];
+  const contains: MajorCity[] = [];
+  for (const city of ALL_CITIES) {
+    const lower = city.name.toLowerCase();
+    if (lower.startsWith(q)) {
+      prefix.push(city);
+      if (prefix.length >= limit) break;
+    } else if (contains.length < limit && lower.includes(q)) {
+      contains.push(city);
+    }
+  }
+  return [...prefix, ...contains].slice(0, limit);
+}
+
 export function getCountryName(code: string): string {
   if (!code) return 'Unknown';
   try {
@@ -68,6 +85,9 @@ const CANONICAL_CITY: Record<string, { name: string; lat: number; lon: number; p
   'PH|Santol': { name: 'Angeles', lat: 15.15, lon: 120.583, population: 299_000 },
   'PH|Angeles City': { name: 'Angeles', lat: 15.15, lon: 120.583, population: 299_000 },
   'PH|Mabalacat City': { name: 'Angeles', lat: 15.15, lon: 120.583, population: 299_000 },
+  'HK|Kowloon': { name: 'Hong Kong', lat: 22.278, lon: 114.175, population: 7_013_000 },
+  'HK|Tsuen Wan': { name: 'Hong Kong', lat: 22.278, lon: 114.175, population: 7_013_000 },
+  'HK|Tung Chung': { name: 'Hong Kong', lat: 22.278, lon: 114.175, population: 7_013_000 },
 };
 
 function canonicalCity(city: MajorCity): MajorCity {
@@ -82,16 +102,25 @@ function canonicalCity(city: MajorCity): MajorCity {
   };
 }
 
-const LANDMARK_RADIUS_KM = 8;
-const LANDMARK_TOWN_KEYS = new Set(['MC|Monaco', 'VN|Hội An', 'VN|Sa Pa', 'US|Palo Alto']);
-const LANDMARK_TOWNS: MajorCity[] = ALL_CITIES.filter((c) =>
-  LANDMARK_TOWN_KEYS.has(`${c.countryCode}|${c.name}`),
-);
+const LANDMARK_TOWN_RADII_KM: Record<string, number> = {
+  'MC|Monaco': 8,
+  'VN|Hội An': 8,
+  'VN|Sa Pa': 8,
+  'US|Palo Alto': 8,
+  'US|San Francisco': 25,
+  'HK|Hong Kong': 22,
+  'HK|Tung Chung': 10,
+  'MO|Macau': 10,
+};
+const LANDMARK_TOWNS: { city: MajorCity; radiusKm: number }[] = ALL_CITIES.flatMap((c) => {
+  const radiusKm = LANDMARK_TOWN_RADII_KM[`${c.countryCode}|${c.name}`];
+  return radiusKm ? [{ city: c, radiusKm }] : [];
+});
 
 /**
  * Snap a coordinate to the city a traveler would name:
- * - Landmark towns (Monaco, Hội An, Sa Pa, Palo Alto) win within 8 km, even when a bigger
- *   city is nearby, so Monaco is not folded into Nice.
+ * - Landmark towns (Monaco, Hội An, Sa Pa, Palo Alto, Hong Kong, Macau) win within their
+ *   radius, even when a bigger city is nearby (e.g. Shenzhen or Nice).
  * - Otherwise snap to the largest city within 35 km (50 km fallback).
  * - Metro Manila municipalities become Manila, and Santol / Mabalacat become Angeles.
  * - Far from any major city, snap to the nearest town (not a city across the border).
@@ -107,9 +136,9 @@ export function findNearestMajorCity(
 
   let landmark: MajorCity | null = null;
   let landmarkDist = Infinity;
-  for (const town of LANDMARK_TOWNS) {
+  for (const { city: town, radiusKm } of LANDMARK_TOWNS) {
     const d = haversineKm(lat, lon, town.lat, town.lon);
-    if (d <= LANDMARK_RADIUS_KM && d < landmarkDist) {
+    if (d <= radiusKm && d < landmarkDist) {
       landmark = town;
       landmarkDist = d;
     }
@@ -382,8 +411,15 @@ export function buildTravelData(
         break;
       }
 
-      // Case 2: Brief pass-through transit stop A -> T -> C (< 3h, <= 2 points) on a travel day
+      // Case 2: Brief ground pass-through transit stop A -> T -> C (< 3h, <= 2 points) on a travel day.
+      // Keep flight layovers/landings (different country from both neighbors, or >= 400 km from both).
+      const distPrev = haversineKm(prev.lat, prev.lon, cur.lat, cur.lon);
+      const distNext = haversineKm(cur.lat, cur.lon, next.lat, next.lon);
+      const isFlightLayover =
+        (cur.countryCode !== prev.countryCode && cur.countryCode !== next.countryCode) ||
+        (distPrev >= 400 && distNext >= 400);
       if (
+        !isFlightLayover &&
         prev.cityKey !== next.cityKey &&
         gapAcross <= ONE_DAY_MS &&
         curDuration < THREE_HOURS_MS &&
