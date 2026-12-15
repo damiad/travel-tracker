@@ -57,6 +57,7 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
 
   const [aspect, setAspect] = useState<Aspect>('vertical');
   const [legSeconds, setLegSeconds] = useState(1.6);
+  const [showDates, setShowDates] = useState(true);
   const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
   const [modes, setModes] = useState<Record<string, TransportMode>>({});
   const [overrides, setOverrides] = useState<
@@ -104,8 +105,9 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
         width: size.width,
         height: size.height,
         legMs: legSeconds * 1000,
+        showDates,
       }),
-    [stops, modes, size.width, size.height, legSeconds],
+    [stops, modes, size.width, size.height, legSeconds, showDates],
   );
 
   useEffect(() => {
@@ -236,6 +238,16 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
               </button>
             ))}
           </div>
+          <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-slate-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={showDates}
+              disabled={busy}
+              onChange={(e) => setShowDates(e.target.checked)}
+              className="h-3.5 w-3.5 accent-sky-500 cursor-pointer"
+            />
+            Show dates
+          </label>
         </div>
       </div>
 
