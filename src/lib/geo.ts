@@ -261,12 +261,10 @@ export function buildTravelData(
   );
 
   // Merge consecutive clusters that snapped to the same city within 5 days
-  const visits: CityVisit[] = [];
-  let filteredPhotoCount = 0;
+  const rawVisits: CityVisit[] = [];
 
   for (const item of mapped) {
-    filteredPhotoCount += item.cluster.count;
-    const last = visits[visits.length - 1];
+    const last = rawVisits[rawVisits.length - 1];
     if (
       last &&
       last.cityKey === item.cityKey &&
@@ -279,16 +277,13 @@ export function buildTravelData(
         Math.round((last.endDate - last.startDate) / (24 * 60 * 60 * 1000)) + 1,
       );
     } else {
-      const distFromPrev = last
-        ? Math.round(haversineKm(last.lat, last.lon, item.city.lat, item.city.lon))
-        : undefined;
       const days = Math.max(
         1,
         Math.round(
           (item.cluster.endDate - item.cluster.startDate) / (24 * 60 * 60 * 1000),
         ) + 1,
       );
-      visits.push({
+      rawVisits.push({
         id: `${item.cityKey}-${item.cluster.startDate}`,
         cityKey: item.cityKey,
         cityName: item.city.name,
@@ -300,14 +295,72 @@ export function buildTravelData(
         endDate: item.cluster.endDate,
         photoCount: item.cluster.count,
         days,
-        distanceFromPrevKm: distFromPrev,
       });
     }
   }
 
+  // Clean GPS/timezone flight bounce-backs (A -> B -> A within 24h) and brief same-day
+  // transit pass-throughs (A -> T -> C where T is < 3h and <= 2 points on a travel day)
+  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+  const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
+  const cleaned = [...rawVisits];
+  let changed = true;
+
+  while (changed) {
+    changed = false;
+    for (let i = 1; i < cleaned.length - 1; i++) {
+      const prev = cleaned[i - 1];
+      const cur = cleaned[i];
+      const next = cleaned[i + 1];
+      const curDuration = cur.endDate - cur.startDate;
+      const gapAcross = next.startDate - prev.endDate;
+
+      // Case 1: Impossible / ghost bounce-back A -> B -> A on the same travel day
+      if (
+        prev.cityKey === next.cityKey &&
+        cur.cityKey !== prev.cityKey &&
+        gapAcross <= ONE_DAY_MS &&
+        curDuration <= 6 * 60 * 60 * 1000 &&
+        (cur.photoCount <= 3 || haversineKm(prev.lat, prev.lon, cur.lat, cur.lon) > 300)
+      ) {
+        prev.endDate = Math.max(prev.endDate, next.endDate);
+        prev.photoCount += next.photoCount;
+        prev.days = Math.max(1, Math.round((prev.endDate - prev.startDate) / ONE_DAY_MS) + 1);
+        cleaned.splice(i, 2);
+        changed = true;
+        break;
+      }
+
+      // Case 2: Brief pass-through transit stop A -> T -> C (< 3h, <= 2 points) on a travel day
+      if (
+        prev.cityKey !== next.cityKey &&
+        gapAcross <= ONE_DAY_MS &&
+        curDuration < THREE_HOURS_MS &&
+        cur.photoCount <= 2
+      ) {
+        cleaned.splice(i, 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+
+  // Recompute distances and photo count on the cleaned chronological visits
+  const visits: CityVisit[] = [];
+  let filteredPhotoCount = 0;
   let totalDistanceKm = 0;
-  for (const v of visits) {
-    if (v.distanceFromPrevKm) totalDistanceKm += v.distanceFromPrevKm;
+
+  for (const v of cleaned) {
+    const prev = visits[visits.length - 1];
+    const distFromPrev = prev
+      ? Math.round(haversineKm(prev.lat, prev.lon, v.lat, v.lon))
+      : undefined;
+    if (distFromPrev) totalDistanceKm += distFromPrev;
+    filteredPhotoCount += v.photoCount;
+    visits.push({
+      ...v,
+      distanceFromPrevKm: distFromPrev,
+    });
   }
 
   // Aggregate per-city summaries
