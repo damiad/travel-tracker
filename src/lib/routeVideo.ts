@@ -17,11 +17,23 @@ function polygonRings(geom: Geometry): Coord[][] {
   return [];
 }
 
+function normalizeRing(ring: Coord[]): Coord[] {
+  return ring.map(([lon, lat], i) => {
+    const prev = ring[i > 0 ? i - 1 : ring.length - 1][0];
+    const next = ring[i + 1 < ring.length ? i + 1 : 0][0];
+    if (lon <= -179.9 && (prev > 90 || next > 90)) return [180, lat];
+    if (lon >= 179.9 && (prev < -90 || next < -90)) return [-180, lat];
+    return [lon, lat];
+  });
+}
+
 const LAND_RINGS = (
   feature(landTopo, (landTopology as unknown as { objects: { land: TopoObject } }).objects.land) as unknown as {
     features: { geometry: Geometry }[];
   }
-).features.flatMap((f) => polygonRings(f.geometry));
+).features
+  .flatMap((f) => polygonRings(f.geometry))
+  .map(normalizeRing);
 
 const BORDER_LINES = (
   mesh(
@@ -342,15 +354,8 @@ function drawWorld(ctx: CanvasRenderingContext2D, cam: Camera, W: number, H: num
   for (let k = kMin; k <= kMax; k++) {
     const shift = k * 360;
     for (const ring of LAND_RINGS) {
-      let prevLon = 0;
       for (let i = 0; i < ring.length; i++) {
-        let lon = ring[i][0];
-        const lat = ring[i][1];
-        if (i > 0) {
-          while (lon - prevLon > 180) lon -= 360;
-          while (lon - prevLon < -180) lon += 360;
-        }
-        prevLon = lon;
+        const [lon, lat] = ring[i];
         const p = project(lon + shift, lat, cam, W, H);
         if (i === 0) ctx.moveTo(p.x, p.y);
         else ctx.lineTo(p.x, p.y);
@@ -359,7 +364,7 @@ function drawWorld(ctx: CanvasRenderingContext2D, cam: Camera, W: number, H: num
     }
   }
   ctx.fillStyle = '#182b47';
-  ctx.fill('evenodd');
+  ctx.fill();
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
   ctx.lineWidth = 1.6 * unit;
   ctx.stroke();
