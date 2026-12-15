@@ -5,19 +5,15 @@ import {
   Check,
   Compass,
   Copy,
-  Download,
   Globe2,
   Home,
   MapPin,
   Plane,
-  Route,
   Search,
-  Sparkles,
   Trash2,
   Video,
 } from 'lucide-react';
 import { DropZone } from './components/DropZone';
-import { WorldMap } from './components/WorldMap';
 import { extractPhotoPoints, parseImportedText, parseImportHash } from './lib/exif';
 import { buildTravelData, getCountryFlag } from './lib/geo';
 import { parseGoogleTimelineText, parseGoogleTimelineZip } from './lib/googleTimeline';
@@ -69,16 +65,6 @@ function todayIso(): string {
   return isoDateOffsetYears(0);
 }
 
-function downloadTextFile(filename: string, content: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 export default function App() {
   const initialVisitedMap = useMemo(() => loadSavedVisitedMap(), []);
   const initial = useMemo(() => {
@@ -96,15 +82,15 @@ export default function App() {
   );
   const [minPopulation, setMinPopulation] = useState<number>(250_000);
   const [homeCityKey, setHomeCityKey] = useState<string>('');
-  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateFrom, setDateFrom] = useState<string>(() =>
+    new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+  );
   const [dateTo, setDateTo] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<Tab>('all');
+  const [activeTab, setActiveTab] = useState<Tab>('video');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [selectedCityKey, setSelectedCityKey] = useState<string | null>(null);
-  const [showRoute, setShowRoute] = useState<boolean>(true);
   const [citySearch, setCitySearch] = useState<string>('');
   const [importNote, setImportNote] = useState<string | null>(null);
-  const [copiedList, setCopiedList] = useState<boolean>(false);
   const [copiedJourney, setCopiedJourney] = useState<boolean>(false);
   const abortRef = useRef<AbortController | null>(null);
   const videoSectionRef = useRef<HTMLDivElement | null>(null);
@@ -140,17 +126,9 @@ export default function App() {
     return list;
   }, [travel.cities, sortOrder]);
 
-  const mapCities = useMemo(
-    () => travel.cities.filter((c) => c.lat !== 0 || c.lon !== 0),
-    [travel.cities],
-  );
-  const mapVisits = useMemo(
-    () => travel.visits.filter((v) => v.lat !== 0 || v.lon !== 0),
-    [travel.visits],
-  );
-
   const mergeNewPoints = (extracted: PhotoPoint[], note: string, replace = false) => {
     setVisitedMapCities(null);
+    setActiveTab('video');
     setPoints((prev) => {
       const base = replace || isSample ? [] : prev;
       const seen = new Set(base.map((p) => p.id));
@@ -350,19 +328,6 @@ export default function App() {
     abortRef.current?.abort();
   };
 
-  const handleLoadSample = () => {
-    const sample = generateSamplePoints();
-    setVisitedMapCities(null);
-    setPoints(sample);
-    setIsSample(true);
-    setHomeCityKey('');
-    setDateFrom('');
-    setDateTo('');
-    setSelectedCityKey(null);
-    setImportNote(null);
-    savePoints(sample, true);
-  };
-
   const handleClear = () => {
     setVisitedMapCities(null);
     setPoints([]);
@@ -373,25 +338,6 @@ export default function App() {
     setSelectedCityKey(null);
     setImportNote(null);
     clearSavedPoints();
-  };
-
-  const handleCopyCitiesList = async () => {
-    const text = orderedCities
-      .map(
-        (c) =>
-          `${getCountryFlag(c.countryCode)} ${c.cityName}, ${c.countryName} — ${formatDateRange(
-            c.firstVisit,
-            c.lastVisit,
-          )}`,
-      )
-      .join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedList(true);
-      window.setTimeout(() => setCopiedList(false), 2000);
-    } catch {
-      // Ignore clipboard write errors
-    }
   };
 
   const handleCopyJourneyOrder = async () => {
@@ -413,65 +359,6 @@ export default function App() {
     } catch {
       // Ignore clipboard write errors
     }
-  };
-
-  const handleExportMarkdown = () => {
-    const rangeLabel =
-      dateFrom || dateTo
-        ? `${dateFrom || travel.minDate} to ${dateTo || travel.maxDate}`
-        : 'All time';
-    const lines: string[] = [
-      '# My Travel Cities',
-      '',
-      `- **Date range:** ${rangeLabel}`,
-      `- **Countries:** ${travel.countries.length}`,
-      `- **Cities:** ${travel.cities.length}`,
-      `- **Visits:** ${travel.visits.length}`,
-      `- **Distance:** ${travel.totalDistanceKm.toLocaleString()} km`,
-      '',
-      '## Cities Visited',
-      '',
-      ...travel.cities.map(
-        (c) =>
-          `- **${c.cityName}, ${c.countryName}** — ${c.visitCount} ${
-            c.visitCount === 1 ? 'visit' : 'visits'
-          } (${c.totalDays}d, ${c.photoCount} photos)`,
-      ),
-      '',
-      '## Journey Timeline',
-      '',
-      ...travel.visits
-        .slice()
-        .reverse()
-        .map(
-          (v) =>
-            `- **${formatDateRange(v.startDate, v.endDate)}** — ${v.cityName}, ${v.countryName} (${v.days}d, ${v.photoCount} photos)`,
-        ),
-    ];
-    downloadTextFile('travel-cities.md', lines.join('\n'), 'text/markdown;charset=utf-8');
-  };
-
-  const handleExportJson = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      dateRange: {
-        from: dateFrom || travel.minDate || null,
-        to: dateTo || travel.maxDate || null,
-      },
-      stats: {
-        countries: travel.countries.length,
-        cities: travel.cities.length,
-        visits: travel.visits.length,
-        totalDistanceKm: travel.totalDistanceKm,
-      },
-      cities: travel.cities,
-      visits: travel.visits,
-    };
-    downloadTextFile(
-      'travel-journey.json',
-      JSON.stringify(payload, null, 2),
-      'application/json;charset=utf-8',
-    );
   };
 
   const filteredCities = useMemo(() => {
@@ -527,16 +414,6 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!isSample && (
-              <button
-                type="button"
-                onClick={handleLoadSample}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                Load Sample
-              </button>
-            )}
             <button
               type="button"
               disabled={travel.visits.length === 0}
@@ -549,37 +426,6 @@ export default function App() {
                 <Copy className="h-3.5 w-3.5 text-emerald-400" />
               )}
               {copiedJourney ? 'Copied!' : 'Copy Journey'}
-            </button>
-            <button
-              type="button"
-              disabled={travel.cities.length === 0}
-              onClick={handleCopyCitiesList}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white disabled:opacity-40 cursor-pointer"
-            >
-              {copiedList ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <Copy className="h-3.5 w-3.5 text-sky-400" />
-              )}
-              {copiedList ? 'Copied!' : 'Copy Cities'}
-            </button>
-            <button
-              type="button"
-              disabled={travel.cities.length === 0}
-              onClick={handleExportMarkdown}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white disabled:opacity-40 cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5 text-sky-400" />
-              Export (.md)
-            </button>
-            <button
-              type="button"
-              disabled={travel.cities.length === 0}
-              onClick={handleExportJson}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white disabled:opacity-40 cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5 text-slate-400" />
-              JSON
             </button>
             {(points.length > 0 || (visitedMapCities && visitedMapCities.length > 0)) && (
               <button
@@ -781,32 +627,6 @@ export default function App() {
           </div>
         </section>
 
-        {/* World Map */}
-        <section className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-200">World Map</h2>
-            <button
-              type="button"
-              onClick={() => setShowRoute((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
-                showRoute
-                  ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
-                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Route className="h-3.5 w-3.5" />
-              {showRoute ? 'Journey Path On' : 'Journey Path Off'}
-            </button>
-          </div>
-          <WorldMap
-            cities={mapCities}
-            visits={mapVisits}
-            selectedCityKey={selectedCityKey}
-            onSelectCity={setSelectedCityKey}
-            showRoute={showRoute}
-          />
-        </section>
-
         {/* Filters & Tabs */}
         <section className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -814,11 +634,9 @@ export default function App() {
             <div className="inline-flex flex-wrap rounded-xl border border-slate-800 bg-slate-900 p-1">
               {(
                 [
-                  { id: 'all', label: 'All Ready' },
-                  { id: 'cities', label: `Cities (${travel.cities.length})` },
+                  { id: 'video', label: 'Route Video' },
                   { id: 'journey', label: `Journey (${travel.visits.length})` },
                   { id: 'countries', label: `Countries (${travel.countries.length})` },
-                  { id: 'video', label: 'Route Video' },
                 ] as const
               ).map((tab) => (
                 <button

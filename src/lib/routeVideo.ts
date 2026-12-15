@@ -342,11 +342,19 @@ function drawWorld(ctx: CanvasRenderingContext2D, cam: Camera, W: number, H: num
   for (let k = kMin; k <= kMax; k++) {
     const shift = k * 360;
     for (const ring of LAND_RINGS) {
-      ring.forEach(([lon, lat], i) => {
+      let prevLon = 0;
+      for (let i = 0; i < ring.length; i++) {
+        let lon = ring[i][0];
+        const lat = ring[i][1];
+        if (i > 0) {
+          while (lon - prevLon > 180) lon -= 360;
+          while (lon - prevLon < -180) lon += 360;
+        }
+        prevLon = lon;
         const p = project(lon + shift, lat, cam, W, H);
         if (i === 0) ctx.moveTo(p.x, p.y);
         else ctx.lineTo(p.x, p.y);
-      });
+      }
       ctx.closePath();
     }
   }
@@ -360,11 +368,12 @@ function drawWorld(ctx: CanvasRenderingContext2D, cam: Camera, W: number, H: num
   for (let k = kMin; k <= kMax; k++) {
     const shift = k * 360;
     for (const line of BORDER_LINES) {
-      line.forEach(([lon, lat], i) => {
+      for (let i = 0; i < line.length; i++) {
+        const [lon, lat] = line[i];
         const p = project(lon + shift, lat, cam, W, H);
-        if (i === 0) ctx.moveTo(p.x, p.y);
+        if (i === 0 || Math.abs(lon - line[i - 1][0]) > 180) ctx.moveTo(p.x, p.y);
         else ctx.lineTo(p.x, p.y);
-      });
+      }
     }
   }
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)';
@@ -427,10 +436,11 @@ interface CardText {
 
 function drawCard(ctx: CanvasRenderingContext2D, W: number, H: number, unit: number, card: CardText) {
   const pad = 56 * unit;
+  const bottomMargin = H > W ? 320 * unit : pad;
   const w = W - pad * 2;
   const h = 230 * unit;
   const x = pad;
-  const y = H - pad - h;
+  const y = H - bottomMargin - h;
   const inner = w - 72 * unit;
 
   roundRect(ctx, x, y, w, h, 28 * unit);
@@ -586,16 +596,17 @@ export function drawFrame(ctx: CanvasRenderingContext2D, tl: RouteTimeline, t: n
   ctx.fillStyle = '#38bdf8';
   ctx.fillRect(0, 0, W * clamp01(t / tl.totalMs), 6 * unit);
 
+  const headerY = H > W ? 190 * unit : 70 * unit;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#94a3b8';
   ctx.font = `600 ${28 * unit}px ${FONT}`;
-  ctx.fillText('TRAVEL ROUTE', 56 * unit, 70 * unit);
+  ctx.fillText('TRAVEL ROUTE', 56 * unit, headerY);
   ctx.textAlign = 'right';
   ctx.fillText(
     `${tl.stops.length} stops · ${Math.round(tl.totalKm).toLocaleString('en-US')} km`,
     W - 56 * unit,
-    70 * unit,
+    headerY,
   );
 
   drawCard(ctx, W, H, unit, cardFor(pos, tl));
