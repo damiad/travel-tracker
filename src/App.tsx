@@ -14,6 +14,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Video,
 } from 'lucide-react';
 import { DropZone } from './components/DropZone';
 import { WorldMap } from './components/WorldMap';
@@ -106,6 +107,7 @@ export default function App() {
   const [copiedList, setCopiedList] = useState<boolean>(false);
   const [copiedJourney, setCopiedJourney] = useState<boolean>(false);
   const abortRef = useRef<AbortController | null>(null);
+  const videoSectionRef = useRef<HTMLDivElement | null>(null);
   const [progress, setProgress] = useState<ProcessingProgress>({
     total: 0,
     processed: 0,
@@ -651,6 +653,20 @@ export default function App() {
                   Reset
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('video');
+                  requestAnimationFrame(() => {
+                    videoSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow-sm transition hover:bg-sky-400 cursor-pointer"
+              >
+                <Video className="h-3.5 w-3.5" />
+                Route Video
+              </button>
             </div>
 
             {/* Quick Date Presets */}
@@ -1119,13 +1135,15 @@ export default function App() {
             </div>
           )}
 
-          {/* Tab Content: Countries */}
+          {/* Tab Content: Route Video */}
           {activeTab === 'video' && (
-            <Suspense
-              fallback={<div className="p-6 text-center text-xs text-slate-400">Loading route video…</div>}
-            >
-              <RouteVideo visits={travel.visits} />
-            </Suspense>
+            <div ref={videoSectionRef} className="scroll-mt-4">
+              <Suspense
+                fallback={<div className="p-6 text-center text-xs text-slate-400">Loading route video…</div>}
+              >
+                <RouteVideo visits={travel.visits} />
+              </Suspense>
+            </div>
           )}
 
           {activeTab === 'countries' && (
