@@ -22,6 +22,7 @@ export function savePoints(points: PhotoPoint[], isSample: boolean): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(points));
     localStorage.setItem(SAMPLE_FLAG_KEY, String(isSample));
+    localStorage.removeItem(VISITED_MAP_KEY);
   } catch {
     // Ignore quota errors on very large libraries
   }

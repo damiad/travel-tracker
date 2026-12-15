@@ -65,6 +65,7 @@ export function DropZone({
 }: DropZoneProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isReadingDir, setIsReadingDir] = useState(false);
+  const [showTimelineGuide, setShowTimelineGuide] = useState(false);
   const [showGallerySync, setShowGallerySync] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pasteError, setPasteError] = useState<string | null>(null);
@@ -176,12 +177,13 @@ export function DropZone({
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
             <FileArchive className="h-4 w-4 text-sky-400" />
-            Upload Visited Map (.zip) or photos
+            Upload Google Maps Timeline (.json), Visited Map (.zip), or photos
           </div>
           <p className="text-xs text-slate-400">
-            Upload your <code className="text-slate-200">visited-map-*.zip</code> export (or{' '}
-            <code className="text-slate-200">places.csv</code>) to view your chronological city
-            list &amp; map by date range — or select photos directly.
+            Upload <code className="text-slate-200">location-history.json</code> /{' '}
+            <code className="text-slate-200">Timeline.json</code> from Google Maps for{' '}
+            <strong className="text-slate-200">every repeat visit in exact order</strong> — or
+            upload a Visited Map <code className="text-slate-200">.zip</code> or photos.
           </p>
           <div className="inline-flex items-center gap-1.5 pt-1 text-[11px] text-emerald-400">
             <ShieldCheck className="h-3.5 w-3.5" />
@@ -197,7 +199,22 @@ export function DropZone({
             className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:bg-sky-400 disabled:opacity-50 cursor-pointer"
           >
             <FileArchive className="h-3.5 w-3.5" />
-            Upload Visited Map (.zip)
+            Upload Timeline (.json) / ZIP
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setShowTimelineGuide((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+          >
+            <Smartphone className="h-3.5 w-3.5 text-emerald-400" />
+            iPhone Timeline Export
+            {showTimelineGuide ? (
+              <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            )}
           </button>
 
           <button
@@ -229,7 +246,7 @@ export function DropZone({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
           >
             <Smartphone className="h-3.5 w-3.5 text-sky-400" />
-            Full iPhone Gallery
+            Shortcut Sync
             {showGallerySync ? (
               <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
             ) : (
@@ -238,6 +255,38 @@ export function DropZone({
           </button>
         </div>
       </div>
+
+      {/* Collapsible Google Maps Timeline iPhone export guide */}
+      {showTimelineGuide && (
+        <div className="rounded-xl border border-emerald-500/25 bg-slate-950/70 p-4 space-y-2.5 text-xs">
+          <div className="font-semibold text-slate-100">
+            Export Google Maps Timeline on iPhone (takes ~10 seconds)
+          </div>
+          <ol className="list-decimal list-inside space-y-1.5 text-slate-300">
+            <li>
+              Open <strong>Google Maps</strong> on your iPhone → tap your{' '}
+              <strong>profile picture</strong> (top right) → <strong>Your Timeline</strong>.
+            </li>
+            <li>
+              Tap <strong>⋯</strong> (top right) → <strong>Location &amp; privacy settings</strong>.
+            </li>
+            <li>
+              Scroll down and tap <strong>Export Timeline data</strong> → save{' '}
+              <code className="rounded bg-slate-800 px-1.5 py-0.5 text-emerald-300">
+                location-history.json
+              </code>{' '}
+              to <strong>Files</strong>, then tap <strong>Upload Timeline (.json) / ZIP</strong>{' '}
+              above.
+            </li>
+          </ol>
+          <p className="text-[11px] text-slate-400">
+            Supports iPhone <code className="text-slate-300">location-history.json</code>, Android{' '}
+            <code className="text-slate-300">Timeline.json</code>, and Google Takeout{' '}
+            <code className="text-slate-300">Records.json</code> / Semantic Location History{' '}
+            <code className="text-slate-300">.json</code> or <code className="text-slate-300">.zip</code>.
+          </p>
+        </div>
+      )}
 
       {/* Collapsible Full iPhone Gallery Sync (1-Tap Apple Shortcut + Auto-Open URL) */}
       {showGallerySync && (
@@ -327,7 +376,8 @@ export function DropZone({
       <input
         ref={zipInputRef}
         type="file"
-        accept=".zip,.csv,application/zip,application/x-zip-compressed,text/csv"
+        multiple
+        accept=".json,.zip,.csv,application/json,application/zip,application/x-zip-compressed,text/csv"
         className="sr-only"
         onChange={(e) => {
           handleFiles(e.target.files);
