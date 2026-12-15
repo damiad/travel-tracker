@@ -92,6 +92,7 @@ export interface RouteTimeline {
   countryCount: number;
   width: number;
   height: number;
+  showDates: boolean;
 }
 
 const INTRO_MS = 2000;
@@ -140,8 +141,8 @@ function cameraFor(
   height: number,
 ): Camera {
   if (points.length === 0) return { cx: 0, cy: 0, ppd: 1 };
-  const minSpan = 5;
-  const padding = 1.35;
+  const minSpan = 22;
+  const padding = 1.9;
   let minLon = Infinity;
   let maxLon = -Infinity;
   let minY = Infinity;
@@ -155,10 +156,11 @@ function cameraFor(
   }
   const spanLon = Math.max(maxLon - minLon, minSpan) * padding;
   const spanY = Math.max(maxY - minY, minSpan) * padding;
+  const maxPpd = Math.min(width, height) / 28;
   return {
     cx: (minLon + maxLon) / 2,
     cy: (minY + maxY) / 2,
-    ppd: Math.min(width / spanLon, height / spanY),
+    ppd: Math.min(width / spanLon, height / spanY, maxPpd),
   };
 }
 
@@ -180,9 +182,9 @@ function project(lon: number, lat: number, cam: Camera, width: number, height: n
 export function buildTimeline(
   stops: RouteStop[],
   modes: Record<string, TransportMode>,
-  options: { width: number; height: number; legMs: number },
+  options: { width: number; height: number; legMs: number; showDates?: boolean },
 ): RouteTimeline {
-  const { width, height, legMs } = options;
+  const { width, height, legMs, showDates = true } = options;
   const lons = unwrapLongitudes(stops.map((s) => s.lon));
   const points = stops.map((s, i) => ({ lon: lons[i], lat: s.lat }));
 
@@ -213,6 +215,7 @@ export function buildTimeline(
     countryCount: new Set(stops.map((s) => s.countryCode)).size,
     width,
     height,
+    showDates,
   };
 }
 
@@ -330,10 +333,10 @@ function drawWorld(ctx: CanvasRenderingContext2D, cam: Camera, W: number, H: num
       ctx.closePath();
     }
   }
-  ctx.fillStyle = '#16263f';
+  ctx.fillStyle = '#182b47';
   ctx.fill('evenodd');
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
-  ctx.lineWidth = 1.4 * unit;
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
+  ctx.lineWidth = 1.6 * unit;
   ctx.stroke();
 
   ctx.beginPath();
@@ -347,8 +350,8 @@ function drawWorld(ctx: CanvasRenderingContext2D, cam: Camera, W: number, H: num
       });
     }
   }
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
-  ctx.lineWidth = 1.0 * unit;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)';
+  ctx.lineWidth = 1.3 * unit;
   ctx.stroke();
   ctx.restore();
 }
@@ -446,18 +449,21 @@ function cardFor(pos: Position | null, tl: RouteTimeline): CardText {
   if (!first) return { flag: '', title: 'No stops selected', sub: 'Tick at least one stop', note: '' };
 
   if (!pos || pos.kind === 'outro') {
+    const kmText = `${Math.round(tl.totalKm).toLocaleString('en-US')} km`;
     return {
       flag: '',
       title: 'Travel recap',
       sub: `${tl.stops.length} stops · ${tl.countryCount} countries`,
-      note: `${Math.round(tl.totalKm).toLocaleString('en-US')} km · ${formatRange(first.startDate, last.endDate)}`,
+      note: tl.showDates ? `${kmText} · ${formatRange(first.startDate, last.endDate)}` : kmText,
     };
   }
   if (pos.kind === 'intro') {
     return {
       flag: getCountryFlag(first.countryCode),
       title: first.name,
-      sub: `${first.countryName} · ${formatRange(first.startDate, first.endDate)}`,
+      sub: tl.showDates
+        ? `${first.countryName} · ${formatRange(first.startDate, first.endDate)}`
+        : first.countryName,
       note: 'Starting here',
     };
   }
@@ -469,7 +475,9 @@ function cardFor(pos: Position | null, tl: RouteTimeline): CardText {
   return {
     flag: getCountryFlag(stop.countryCode),
     title: stop.name,
-    sub: `${stop.countryName} · ${formatRange(stop.startDate, stop.endDate)}`,
+    sub: tl.showDates
+      ? `${stop.countryName} · ${formatRange(stop.startDate, stop.endDate)}`
+      : stop.countryName,
     note: `${style.icon} ${style.label} to ${tl.stops[leg.toIndex].name}`,
   };
 }
