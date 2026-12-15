@@ -81,7 +81,7 @@ export default function App() {
   const [isSample, setIsSample] = useState<boolean>(
     initialVisitedMap ? false : initial.isSample,
   );
-  const [minPopulation, setMinPopulation] = useState<number>(250_000);
+  const [minPopulation, setMinPopulation] = useState<number>(100_000);
   const [homeCityKey, setHomeCityKey] = useState<string>('');
   const [dateFrom, setDateFrom] = useState<string>(() =>
     new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
