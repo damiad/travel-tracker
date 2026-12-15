@@ -49,10 +49,12 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
 }
 
 /**
- * Snap a coordinate to the best major city:
- * - If one or more cities above `minPopulation` lie within 35 km, pick the most populous one
- *   (so photos around a metro area snap to the major city rather than bouncing between suburbs).
- * - Otherwise pick the nearest city above `minPopulation`.
+ * Smart two-tier city snapping:
+ * 1. If a major city (>= minPopulation) lies within 50 km, snap to it
+ *    (preferring the most populous within 35 km so suburbs merge into their metro).
+ * 2. Otherwise (e.g. smaller destinations like Sa Pa, Urubamba, Krabi far from any big metro),
+ *    snap to the nearest town/city of any size in ALL_CITIES (preferring the most populous
+ *    within 20 km) instead of jumping across borders to a distant metro.
  */
 export function findNearestMajorCity(
   lat: number,
@@ -60,30 +62,51 @@ export function findNearestMajorCity(
   minPopulation: number,
 ): MajorCity {
   const METRO_RADIUS_KM = 35;
-  let bestInMetro: MajorCity | null = null;
-  let nearest: MajorCity = ALL_CITIES[0];
-  let nearestDist = Infinity;
+  const MAJOR_FALLBACK_KM = 50;
+  const LOCAL_PREF_KM = 20;
+
+  let bestMajorInMetro: MajorCity | null = null;
+  let nearestMajor: MajorCity | null = null;
+  let nearestMajorDist = Infinity;
+
+  let bestLocal: MajorCity | null = null;
+  let nearestAny: MajorCity = ALL_CITIES[0];
+  let nearestAnyDist = Infinity;
 
   for (let i = 0; i < ALL_CITIES.length; i++) {
     const city = ALL_CITIES[i];
-    if (city.population < minPopulation) continue;
-
     const dLat = Math.abs(city.lat - lat);
-    if (nearestDist < 500 && dLat > 6) continue;
+    if (nearestAnyDist < 200 && dLat > 3) continue;
 
     const dist = haversineKm(lat, lon, city.lat, city.lon);
-    if (dist <= METRO_RADIUS_KM) {
-      if (!bestInMetro || city.population > bestInMetro.population) {
-        bestInMetro = city;
+
+    if (dist < nearestAnyDist) {
+      nearestAnyDist = dist;
+      nearestAny = city;
+    }
+    if (dist <= LOCAL_PREF_KM) {
+      if (!bestLocal || city.population > bestLocal.population) {
+        bestLocal = city;
       }
     }
-    if (dist < nearestDist) {
-      nearestDist = dist;
-      nearest = city;
+
+    if (city.population >= minPopulation) {
+      if (dist <= METRO_RADIUS_KM) {
+        if (!bestMajorInMetro || city.population > bestMajorInMetro.population) {
+          bestMajorInMetro = city;
+        }
+      }
+      if (dist < nearestMajorDist) {
+        nearestMajorDist = dist;
+        nearestMajor = city;
+      }
     }
   }
 
-  return bestInMetro ?? nearest;
+  if (bestMajorInMetro) return bestMajorInMetro;
+  if (nearestMajor && nearestMajorDist <= MAJOR_FALLBACK_KM) return nearestMajor;
+  if (bestLocal) return bestLocal;
+  return nearestAny;
 }
 
 function toIsoDate(ms: number): string {

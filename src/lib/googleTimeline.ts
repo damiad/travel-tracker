@@ -4,6 +4,7 @@ import type { PhotoPoint } from '../types';
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+const MIN_VISIT_MS = 20 * 60 * 1000; // Ignore < 20 min transit pauses (train stations / highway stops)
 const MIN_MOVE_KM = 15;
 
 function parseLatLng(val: unknown): { lat: number; lon: number } | null {
@@ -121,8 +122,35 @@ function downsampleRawPoints(points: PhotoPoint[]): PhotoPoint[] {
   return kept;
 }
 
+interface RawVisitSpan {
+  lat: number;
+  lon: number;
+  startMs: number;
+  endMs: number | null;
+  prefix: string;
+}
+
+function buildNonOverlappingVisitPoints(rawVisits: RawVisitSpan[]): PhotoPoint[] {
+  if (rawVisits.length === 0) return [];
+  const sorted = [...rawVisits].sort((a, b) => a.startMs - b.startMs);
+  const out: PhotoPoint[] = [];
+
+  for (let i = 0; i < sorted.length; i++) {
+    const cur = sorted[i];
+    const next = sorted[i + 1];
+    // Clamp endMs so overlapping Google Timeline records never interleave into A -> B -> A -> B bounces
+    let endMs = cur.endMs;
+    if (endMs !== null && next && endMs >= next.startMs) {
+      endMs = Math.max(cur.startMs, next.startMs - 1000);
+    }
+    addSpanPoints(out, cur.lat, cur.lon, cur.startMs, endMs, cur.prefix);
+  }
+
+  return out;
+}
+
 function parseSemanticSegments(segments: unknown[]): PhotoPoint[] {
-  const visitPoints: PhotoPoint[] = [];
+  const rawVisits: RawVisitSpan[] = [];
   const fallbackPoints: PhotoPoint[] = [];
 
   for (let i = 0; i < segments.length; i++) {
@@ -133,21 +161,35 @@ function parseSemanticSegments(segments: unknown[]): PhotoPoint[] {
     const startMs = parseTimestampMs(s.startTime);
     const endMs = parseTimestampMs(s.endTime);
 
-    // 1. Place visit (highest accuracy)
+    // 1. Place visit (highest accuracy — represents actual stays, not train/flight transit)
     if (s.visit && typeof s.visit === 'object') {
       const visit = s.visit as Record<string, unknown>;
+      const prob = visit.probability !== undefined ? Number(visit.probability) : 1;
+      if (Number.isFinite(prob) && prob < 0.25) continue;
+
+      // Skip brief < 20 min transit stops (e.g. train passing through a station)
+      if (startMs !== null && endMs !== null && endMs - startMs < MIN_VISIT_MS) {
+        continue;
+      }
+
       const top =
         visit.topCandidate && typeof visit.topCandidate === 'object'
           ? (visit.topCandidate as Record<string, unknown>)
           : null;
       const coords = parseLatLng(top?.placeLocation ?? visit.placeLocation);
       if (coords && startMs !== null) {
-        addSpanPoints(visitPoints, coords.lat, coords.lon, startMs, endMs, `gt-v-${i}`);
+        rawVisits.push({
+          lat: coords.lat,
+          lon: coords.lon,
+          startMs,
+          endMs,
+          prefix: `gt-v-${i}`,
+        });
       }
       continue;
     }
 
-    // 2. Activity start/end (e.g. flight or train arrival/departure)
+    // 2. Activity & timelinePath are only used as fallback if the file has no visit segments
     if (s.activity && typeof s.activity === 'object') {
       const act = s.activity as Record<string, unknown>;
       const startCoords = parseLatLng(act.start);
@@ -172,7 +214,6 @@ function parseSemanticSegments(segments: unknown[]): PhotoPoint[] {
       continue;
     }
 
-    // 3. Timeline path breadcrumbs
     if (Array.isArray(s.timelinePath)) {
       for (let j = 0; j < s.timelinePath.length; j++) {
         const item = s.timelinePath[j];
@@ -200,13 +241,16 @@ function parseSemanticSegments(segments: unknown[]): PhotoPoint[] {
     }
   }
 
-  const downsampledFallback = downsampleRawPoints(fallbackPoints);
-  if (visitPoints.length === 0) return downsampledFallback;
-  return [...visitPoints, ...downsampledFallback].sort((a, b) => a.timestamp - b.timestamp);
+  // Prefer actual visits exclusively so train pass-throughs and flight paths never pollute stops
+  if (rawVisits.length > 0) {
+    return buildNonOverlappingVisitPoints(rawVisits);
+  }
+  return downsampleRawPoints(fallbackPoints);
 }
 
 function parseTimelineObjects(objects: unknown[]): PhotoPoint[] {
-  const points: PhotoPoint[] = [];
+  const rawVisits: RawVisitSpan[] = [];
+  const fallbackPoints: PhotoPoint[] = [];
 
   for (let i = 0; i < objects.length; i++) {
     const obj = objects[i];
@@ -222,8 +266,17 @@ function parseTimelineObjects(objects: unknown[]): PhotoPoint[] {
           : null;
       const startMs = parseTimestampMs(dur?.startTimestamp ?? dur?.startTimestampMs);
       const endMs = parseTimestampMs(dur?.endTimestamp ?? dur?.endTimestampMs);
+      if (startMs !== null && endMs !== null && endMs - startMs < MIN_VISIT_MS) {
+        continue;
+      }
       if (coords && startMs !== null) {
-        addSpanPoints(points, coords.lat, coords.lon, startMs, endMs, `gt-to-${i}`);
+        rawVisits.push({
+          lat: coords.lat,
+          lon: coords.lon,
+          startMs,
+          endMs,
+          prefix: `gt-to-${i}`,
+        });
       }
     } else if (o.activitySegment && typeof o.activitySegment === 'object') {
       const act = o.activitySegment as Record<string, unknown>;
@@ -236,7 +289,7 @@ function parseTimelineObjects(objects: unknown[]): PhotoPoint[] {
       const startCoords = parseLatLng(act.startLocation);
       const endCoords = parseLatLng(act.endLocation);
       if (startCoords && startMs !== null) {
-        points.push({
+        fallbackPoints.push({
           id: `gt-toa-s-${i}-${startMs}`,
           lat: startCoords.lat,
           lon: startCoords.lon,
@@ -245,7 +298,7 @@ function parseTimelineObjects(objects: unknown[]): PhotoPoint[] {
       }
       if (endCoords && (endMs ?? startMs) !== null) {
         const t = endMs ?? startMs!;
-        points.push({
+        fallbackPoints.push({
           id: `gt-toa-e-${i}-${t}`,
           lat: endCoords.lat,
           lon: endCoords.lon,
@@ -255,7 +308,10 @@ function parseTimelineObjects(objects: unknown[]): PhotoPoint[] {
     }
   }
 
-  return points.sort((a, b) => a.timestamp - b.timestamp);
+  if (rawVisits.length > 0) {
+    return buildNonOverlappingVisitPoints(rawVisits);
+  }
+  return downsampleRawPoints(fallbackPoints);
 }
 
 function parseRecordsLocations(locations: unknown[]): PhotoPoint[] {
