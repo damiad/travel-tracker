@@ -107,6 +107,7 @@ const LANDMARK_TOWN_RADII_KM: Record<string, number> = {
   'VN|Hội An': 8,
   'VN|Sa Pa': 8,
   'US|Palo Alto': 8,
+  'US|San Francisco': 25,
   'HK|Hong Kong': 22,
   'HK|Tung Chung': 10,
   'MO|Macau': 10,
