@@ -17,11 +17,12 @@ const SIZES: Record<Aspect, { width: number; height: number }> = {
   landscape: { width: 1920, height: 1080 },
 };
 
-const SPEED_OPTIONS = [
-  { label: 'Fast (1.0s per leg)', value: 1 },
-  { label: 'Normal (1.6s per leg)', value: 1.6 },
-  { label: 'Slow (2.5s per leg)', value: 2.5 },
-  { label: 'Cinematic (4s per leg)', value: 4 },
+const SPEED_PRESETS = [
+  { label: 'Turbo', value: 0.4 },
+  { label: 'Fast', value: 0.9 },
+  { label: 'Normal', value: 1.6 },
+  { label: 'Slow', value: 2.5 },
+  { label: 'Cinematic', value: 4 },
 ];
 
 const RECORD_BITRATE = 6_000_000;
@@ -217,18 +218,6 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
               </button>
             ))}
           </div>
-          <select
-            value={legSeconds}
-            disabled={busy}
-            onChange={(e) => setLegSeconds(Number(e.target.value))}
-            className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-slate-200 focus:outline-none cursor-pointer disabled:opacity-50"
-          >
-            {SPEED_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
         </div>
       </div>
 
@@ -239,6 +228,43 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
             style={{ aspectRatio: `${size.width} / ${size.height}`, maxHeight: 560 }}
           >
             <canvas ref={canvasRef} className="absolute inset-0 h-full w-full object-contain" />
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-200">
+                Speed: <span className="text-sky-400">{legSeconds.toFixed(1)}s</span> per leg
+              </span>
+              <span className="text-[11px] text-slate-400">Total ~{runSeconds}s</span>
+            </div>
+            <input
+              type="range"
+              min={0.3}
+              max={5}
+              step={0.1}
+              value={legSeconds}
+              disabled={busy}
+              onChange={(e) => setLegSeconds(Number(e.target.value))}
+              aria-label="Seconds per leg"
+              className="w-full accent-sky-500 cursor-pointer disabled:opacity-50"
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {SPEED_PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setLegSeconds(p.value)}
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium cursor-pointer disabled:opacity-50 ${
+                    Math.abs(legSeconds - p.value) < 0.05
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'border border-slate-800 bg-slate-900 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {p.label} ({p.value}s)
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
