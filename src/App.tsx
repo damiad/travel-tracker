@@ -19,6 +19,7 @@ import { DropZone } from './components/DropZone';
 import { WorldMap } from './components/WorldMap';
 import { extractPhotoPoints, parseImportedText, parseImportHash } from './lib/exif';
 import { buildTravelData, getCountryFlag } from './lib/geo';
+import { parseGoogleTimelineText, parseGoogleTimelineZip } from './lib/googleTimeline';
 import { generateSamplePoints } from './lib/sampleData';
 import {
   clearSavedPoints,
@@ -99,6 +100,7 @@ export default function App() {
   const [citySearch, setCitySearch] = useState<string>('');
   const [importNote, setImportNote] = useState<string | null>(null);
   const [copiedList, setCopiedList] = useState<boolean>(false);
+  const [copiedJourney, setCopiedJourney] = useState<boolean>(false);
   const abortRef = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState<ProcessingProgress>({
     total: 0,
@@ -141,9 +143,10 @@ export default function App() {
     [travel.visits],
   );
 
-  const mergeNewPoints = (extracted: PhotoPoint[], note: string) => {
+  const mergeNewPoints = (extracted: PhotoPoint[], note: string, replace = false) => {
+    setVisitedMapCities(null);
     setPoints((prev) => {
-      const base = isSample ? [] : prev;
+      const base = replace || isSample ? [] : prev;
       const seen = new Set(base.map((p) => p.id));
       const merged = [...base];
       for (const p of extracted) {
@@ -159,13 +162,57 @@ export default function App() {
     setSelectedCityKey(null);
     setDateFrom('');
     setDateTo('');
+    if (replace) setHomeCityKey('');
     setImportNote(note);
   };
 
   const handleFilesSelected = async (files: File[]) => {
     setImportNote(null);
 
-    // Handle Visited Map .zip or places.csv directly
+    // Handle one or more JSON files (Google Maps Timeline or custom JSON exports)
+    if (files.length >= 1 && files.every((f) => /\.json$/i.test(f.name))) {
+      try {
+        const timelinePoints: PhotoPoint[] = [];
+        let matchedTimeline = false;
+
+        for (const f of files) {
+          const text = await f.text();
+          const pts = parseGoogleTimelineText(text);
+          if (pts !== null) {
+            matchedTimeline = true;
+            timelinePoints.push(...pts);
+          }
+        }
+
+        if (matchedTimeline) {
+          if (timelinePoints.length === 0) {
+            setImportNote('That Google Maps Timeline file did not contain any location visits.');
+            return;
+          }
+          mergeNewPoints(
+            timelinePoints,
+            `Loaded ${timelinePoints.length.toLocaleString()} location points from Google Maps Timeline (${
+              files.length === 1 ? files[0].name : `${files.length} files`
+            }). All repeat visits & chronological order are ready below.`,
+            true,
+          );
+          return;
+        }
+
+        if (files.length === 1) {
+          const text = await files[0].text();
+          handleTextImported(text);
+          return;
+        }
+      } catch (err) {
+        setImportNote(
+          err instanceof Error ? err.message : 'Could not read that JSON timeline file.',
+        );
+        return;
+      }
+    }
+
+    // Handle .zip (either Google Maps Timeline / Takeout ZIP or Visited Map ZIP) or .csv
     if (
       files.length === 1 &&
       (/\.(zip|csv)$/i.test(files[0].name) ||
@@ -173,6 +220,18 @@ export default function App() {
         files[0].type === 'application/x-zip-compressed')
     ) {
       try {
+        if (/\.zip$/i.test(files[0].name) || files[0].type.includes('zip')) {
+          const timelinePoints = await parseGoogleTimelineZip(files[0]);
+          if (timelinePoints && timelinePoints.length > 0) {
+            mergeNewPoints(
+              timelinePoints,
+              `Loaded ${timelinePoints.length.toLocaleString()} location points from Google Timeline archive (${files[0].name}).`,
+              true,
+            );
+            return;
+          }
+        }
+
         const parsed = await parseVisitedMapZip(files[0]);
         if (parsed.length === 0) {
           setImportNote('No visited cities found inside that file.');
@@ -190,14 +249,14 @@ export default function App() {
         );
       } catch (err) {
         setImportNote(
-          err instanceof Error ? err.message : 'Could not read that Visited Map archive.',
+          err instanceof Error ? err.message : 'Could not read that archive.',
         );
       }
       return;
     }
 
-    // Also allow dropping/selecting a single JSON or TXT export file
-    if (files.length === 1 && /\.(json|txt)$/i.test(files[0].name)) {
+    // Also allow dropping/selecting a single TXT export file
+    if (files.length === 1 && /\.txt$/i.test(files[0].name)) {
       const text = await files[0].text();
       handleTextImported(text);
       return;
@@ -329,6 +388,27 @@ export default function App() {
     }
   };
 
+  const handleCopyJourneyOrder = async () => {
+    const orderedVisits =
+      sortOrder === 'asc' ? travel.visits : travel.visits.slice().reverse();
+    const text = orderedVisits
+      .map(
+        (v, idx) =>
+          `${idx + 1}. ${getCountryFlag(v.countryCode)} ${v.cityName}, ${v.countryName} (${formatDateRange(
+            v.startDate,
+            v.endDate,
+          )})`,
+      )
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedJourney(true);
+      window.setTimeout(() => setCopiedJourney(false), 2000);
+    } catch {
+      // Ignore clipboard write errors
+    }
+  };
+
   const handleExportMarkdown = () => {
     const rangeLabel =
       dateFrom || dateTo
@@ -451,6 +531,19 @@ export default function App() {
                 Load Sample
               </button>
             )}
+            <button
+              type="button"
+              disabled={travel.visits.length === 0}
+              onClick={handleCopyJourneyOrder}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white disabled:opacity-40 cursor-pointer"
+            >
+              {copiedJourney ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-emerald-400" />
+              )}
+              {copiedJourney ? 'Copied!' : 'Copy Journey'}
+            </button>
             <button
               type="button"
               disabled={travel.cities.length === 0}
