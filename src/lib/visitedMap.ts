@@ -235,6 +235,35 @@ function toIsoDateUtc(ms: number): string {
   return `${y}-${m}-${day}`;
 }
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const MULTI_VISIT_GAP_DAYS = 14;
+
+function isMultiVisitCity(city: VisitedMapCity, allCities: VisitedMapCity[]): boolean {
+  const gapDays = (city.lastVisit - city.firstVisit) / MS_PER_DAY;
+  if (gapDays > MULTI_VISIT_GAP_DAYS) return true;
+  if (gapDays < 2) return false;
+
+  const hasCoords = city.lat !== 0 || city.lon !== 0;
+  for (const other of allCities) {
+    if (other.id === city.id) continue;
+    const otherDifferentPlace =
+      hasCoords && (other.lat !== 0 || other.lon !== 0)
+        ? haversineKm(city.lat, city.lon, other.lat, other.lon) > 100
+        : other.countryCode !== city.countryCode || other.name !== city.name;
+    if (!otherDifferentPlace) continue;
+
+    if (
+      (other.firstVisit > city.firstVisit + MS_PER_DAY &&
+        other.firstVisit < city.lastVisit - MS_PER_DAY) ||
+      (other.lastVisit > city.firstVisit + MS_PER_DAY &&
+        other.lastVisit < city.lastVisit - MS_PER_DAY)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function buildVisitedMapTravelData(
   allCities: VisitedMapCity[],
   options: {
@@ -294,62 +323,126 @@ export function buildVisitedMapTravelData(
   const fromMs = options.dateFrom ? parseIsoDayMs(options.dateFrom) : null;
   const toMs = options.dateTo ? parseIsoDayMs(options.dateTo) : null;
 
-  const filtered = sorted.filter((c) => {
-    const key = `${c.name}|${c.countryCode || c.countryName}`;
-    if (options.homeCityKey && key === options.homeCityKey) return false;
-    if (fromMs !== null && c.lastVisit < fromMs) return false;
-    if (toMs !== null && c.firstVisit > toMs) return false;
-    return true;
-  });
+  // Derive individual visits from first_visit and last_visit.
+  // When a city was visited multiple times (gap > 14 days or another city visited in between),
+  // split into separate first & last visits so date filtering focuses on actual visit dates
+  // and repeat visits are counted accurately.
+  const derivedVisits: Omit<CityVisit, 'distanceFromPrevKm'>[] = [];
+  for (const c of sorted) {
+    const cityKey = `${c.name}|${c.countryCode || c.countryName}`;
+    if (options.homeCityKey && cityKey === options.homeCityKey) continue;
+
+    if (isMultiVisitCity(c, sorted)) {
+      const lastPhotos = Math.max(1, Math.ceil(c.photoCount / 2));
+      const firstPhotos = Math.max(1, c.photoCount - lastPhotos);
+
+      // Check lastVisit first, then firstVisit
+      const lastInRange =
+        (fromMs === null || c.lastVisit >= fromMs) && (toMs === null || c.lastVisit <= toMs);
+      const firstInRange =
+        (fromMs === null || c.firstVisit >= fromMs) && (toMs === null || c.firstVisit <= toMs);
+
+      if (firstInRange) {
+        derivedVisits.push({
+          id: `${c.id}-first`,
+          cityKey,
+          cityName: c.name,
+          countryCode: c.countryCode,
+          countryName: c.countryName,
+          lat: c.lat,
+          lon: c.lon,
+          startDate: c.firstVisit,
+          endDate: c.firstVisit,
+          photoCount: firstPhotos,
+          days: 1,
+        });
+      }
+      if (lastInRange) {
+        derivedVisits.push({
+          id: `${c.id}-last`,
+          cityKey,
+          cityName: c.name,
+          countryCode: c.countryCode,
+          countryName: c.countryName,
+          lat: c.lat,
+          lon: c.lon,
+          startDate: c.lastVisit,
+          endDate: c.lastVisit,
+          photoCount: lastPhotos,
+          days: 1,
+        });
+      }
+    } else {
+      const inRange =
+        (fromMs === null || c.lastVisit >= fromMs) && (toMs === null || c.firstVisit <= toMs);
+      if (!inRange) continue;
+
+      const days = Math.max(1, Math.round((c.lastVisit - c.firstVisit) / MS_PER_DAY) + 1);
+      derivedVisits.push({
+        id: c.id,
+        cityKey,
+        cityName: c.name,
+        countryCode: c.countryCode,
+        countryName: c.countryName,
+        lat: c.lat,
+        lon: c.lon,
+        startDate: c.firstVisit,
+        endDate: c.lastVisit,
+        photoCount: c.photoCount,
+        days,
+      });
+    }
+  }
+
+  derivedVisits.sort((a, b) => a.startDate - b.startDate);
 
   const visits: CityVisit[] = [];
   let totalDistanceKm = 0;
   let filteredPhotoCount = 0;
 
-  for (const c of filtered) {
-    const cityKey = `${c.name}|${c.countryCode || c.countryName}`;
-    const days = Math.max(
-      1,
-      Math.round((c.lastVisit - c.firstVisit) / (24 * 60 * 60 * 1000)) + 1,
-    );
+  for (const v of derivedVisits) {
     const prev = visits[visits.length - 1];
     const dist =
-      prev && (c.lat !== 0 || c.lon !== 0) && (prev.lat !== 0 || prev.lon !== 0)
-        ? Math.round(haversineKm(prev.lat, prev.lon, c.lat, c.lon))
+      prev && (v.lat !== 0 || v.lon !== 0) && (prev.lat !== 0 || prev.lon !== 0)
+        ? Math.round(haversineKm(prev.lat, prev.lon, v.lat, v.lon))
         : undefined;
     if (dist) totalDistanceKm += dist;
-    filteredPhotoCount += c.photoCount;
+    filteredPhotoCount += v.photoCount;
 
     visits.push({
-      id: c.id,
-      cityKey,
-      cityName: c.name,
-      countryCode: c.countryCode,
-      countryName: c.countryName,
-      lat: c.lat,
-      lon: c.lon,
-      startDate: c.firstVisit,
-      endDate: c.lastVisit,
-      photoCount: c.photoCount,
-      days,
+      ...v,
       distanceFromPrevKm: dist,
     });
   }
 
-  const cities: CitySummary[] = visits.map((v) => ({
-    cityKey: v.cityKey,
-    cityName: v.cityName,
-    countryCode: v.countryCode,
-    countryName: v.countryName,
-    lat: v.lat,
-    lon: v.lon,
-    population: 0,
-    visitCount: 1,
-    totalDays: v.days,
-    photoCount: v.photoCount,
-    firstVisit: v.startDate,
-    lastVisit: v.endDate,
-  }));
+  const cityMap = new Map<string, CitySummary>();
+  for (const v of visits) {
+    const existing = cityMap.get(v.cityKey);
+    if (existing) {
+      existing.visitCount += 1;
+      existing.totalDays += v.days;
+      existing.photoCount += v.photoCount;
+      existing.firstVisit = Math.min(existing.firstVisit, v.startDate);
+      existing.lastVisit = Math.max(existing.lastVisit, v.endDate);
+    } else {
+      cityMap.set(v.cityKey, {
+        cityKey: v.cityKey,
+        cityName: v.cityName,
+        countryCode: v.countryCode,
+        countryName: v.countryName,
+        lat: v.lat,
+        lon: v.lon,
+        population: 0,
+        visitCount: 1,
+        totalDays: v.days,
+        photoCount: v.photoCount,
+        firstVisit: v.startDate,
+        lastVisit: v.endDate,
+      });
+    }
+  }
+
+  const cities = Array.from(cityMap.values()).sort((a, b) => a.firstVisit - b.firstVisit);
 
   const countryMap = new Map<string, CountrySummary>();
   for (const c of cities) {
@@ -357,7 +450,7 @@ export function buildVisitedMapTravelData(
     const existing = countryMap.get(key);
     if (existing) {
       existing.cityCount += 1;
-      existing.visitCount += 1;
+      existing.visitCount += c.visitCount;
       existing.photoCount += c.photoCount;
       existing.cities.push(c.cityName);
     } else {
@@ -365,7 +458,7 @@ export function buildVisitedMapTravelData(
         countryCode: c.countryCode,
         countryName: c.countryName,
         cityCount: 1,
-        visitCount: 1,
+        visitCount: c.visitCount,
         photoCount: c.photoCount,
         cities: [c.cityName],
       });

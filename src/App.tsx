@@ -482,7 +482,7 @@ export default function App() {
               <Download className="h-3.5 w-3.5 text-slate-400" />
               JSON
             </button>
-            {points.length > 0 && (
+            {(points.length > 0 || (visitedMapCities && visitedMapCities.length > 0)) && (
               <button
                 type="button"
                 onClick={handleClear}
@@ -837,7 +837,9 @@ export default function App() {
                   <h3 className="text-sm font-semibold text-white">
                     Journey Timeline ({travel.visits.length})
                   </h3>
-                  <span className="text-xs text-slate-500">Newest first</span>
+                  <span className="text-xs text-slate-500">
+                    {sortOrder === 'asc' ? 'Oldest first' : 'Newest first'}
+                  </span>
                 </div>
 
                 {visitsByYear.length === 0 ? (
