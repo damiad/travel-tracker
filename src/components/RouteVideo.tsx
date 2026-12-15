@@ -18,7 +18,7 @@ const SIZES: Record<Aspect, { width: number; height: number }> = {
   landscape: { width: 1920, height: 1080 },
 };
 
-const BASE_PLANE_SEC = 3.2; // 1x = 3.2s, 2x = 1.6s, 16x = 0.2s
+const BASE_PLANE_SEC = 2.24; // 1x = 2.24s, 2x = 1.12s, 16x = 0.14s
 const SPEED_PRESETS = [1, 2, 4, 8, 12, 16];
 
 const RECORD_BITRATE = 6_000_000;
