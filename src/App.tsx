@@ -7,7 +7,6 @@ import {
   Coffee,
   Copy,
   Globe2,
-  Home,
   MapPin,
   Plane,
   Search,
@@ -691,23 +690,6 @@ export default function App() {
                 </label>
               )}
 
-              <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300">
-                <Home className="h-3.5 w-3.5 text-slate-500" />
-                <select
-                  value={homeCityKey}
-                  onChange={(e) => setHomeCityKey(e.target.value)}
-                  className="bg-transparent font-medium text-slate-100 focus:outline-none cursor-pointer max-w-[160px]"
-                >
-                  <option value="" className="bg-slate-900">
-                    Include all cities
-                  </option>
-                  {travel.allCityOptions.map((opt) => (
-                    <option key={opt.key} value={opt.key} className="bg-slate-900">
-                      Hide {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
             </div>
           </div>
 
