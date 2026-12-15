@@ -4,6 +4,7 @@ import {
   Camera,
   Check,
   Compass,
+  Coffee,
   Copy,
   Globe2,
   Home,
@@ -414,6 +415,15 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="https://buymeacoffee.com/damiad"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20"
+            >
+              <Coffee className="h-3.5 w-3.5" />
+              Buy me a coffee
+            </a>
             <button
               type="button"
               disabled={travel.visits.length === 0}
