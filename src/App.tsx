@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   Camera,
@@ -35,7 +35,11 @@ import {
 } from './lib/visitedMap';
 import type { PhotoPoint, ProcessingProgress } from './types';
 
-type Tab = 'all' | 'journey' | 'cities' | 'countries';
+type Tab = 'all' | 'journey' | 'cities' | 'countries' | 'video';
+
+const RouteVideo = lazy(() =>
+  import('./components/RouteVideo').then((m) => ({ default: m.RouteVideo })),
+);
 
 const POP_OPTIONS = [
   { label: '100k+ cities', value: 100_000 },
@@ -798,6 +802,7 @@ export default function App() {
                   { id: 'cities', label: `Cities (${travel.cities.length})` },
                   { id: 'journey', label: `Journey (${travel.visits.length})` },
                   { id: 'countries', label: `Countries (${travel.countries.length})` },
+                  { id: 'video', label: 'Route Video' },
                 ] as const
               ).map((tab) => (
                 <button
@@ -1115,6 +1120,14 @@ export default function App() {
           )}
 
           {/* Tab Content: Countries */}
+          {activeTab === 'video' && (
+            <Suspense
+              fallback={<div className="p-6 text-center text-xs text-slate-400">Loading route video…</div>}
+            >
+              <RouteVideo visits={travel.visits} />
+            </Suspense>
+          )}
+
           {activeTab === 'countries' && (
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {travel.countries.map((country) => (
