@@ -4,7 +4,7 @@ import type { PhotoPoint } from '../types';
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
-const MIN_VISIT_MS = 20 * 60 * 1000; // Ignore < 20 min transit pauses (train stations / highway stops)
+const MIN_VISIT_MS = 4 * 60 * 60 * 1000; // Stops shorter than 4 hours are transit, not visits
 const MIN_MOVE_KM = 15;
 
 function parseLatLng(val: unknown): { lat: number; lon: number } | null {

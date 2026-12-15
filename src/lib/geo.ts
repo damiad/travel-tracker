@@ -82,13 +82,19 @@ function canonicalCity(city: MajorCity): MajorCity {
   };
 }
 
+const LANDMARK_RADIUS_KM = 8;
+const LANDMARK_TOWN_KEYS = new Set(['MC|Monaco', 'VN|Hội An', 'VN|Sa Pa', 'US|Palo Alto']);
+const LANDMARK_TOWNS: MajorCity[] = ALL_CITIES.filter((c) =>
+  LANDMARK_TOWN_KEYS.has(`${c.countryCode}|${c.name}`),
+);
+
 /**
  * Snap a coordinate to the city a traveler would name:
- * - A town you are actually in (within 12 km) is kept when the big metro center is
- *   farther than 18 km, so Hội An stays Hội An instead of folding into Da Nang.
+ * - Landmark towns (Monaco, Hội An, Sa Pa, Palo Alto) win within 8 km, even when a bigger
+ *   city is nearby, so Monaco is not folded into Nice.
  * - Otherwise snap to the largest city within 35 km (50 km fallback).
  * - Metro Manila municipalities become Manila, and Santol / Mabalacat become Angeles.
- * - Far from any major city, snap to the nearest town (Sa Pa, not a city across the border).
+ * - Far from any major city, snap to the nearest town (not a city across the border).
  */
 export function findNearestMajorCity(
   lat: number,
@@ -98,15 +104,23 @@ export function findNearestMajorCity(
   const METRO_RADIUS_KM = 35;
   const MAJOR_FALLBACK_KM = 50;
   const LOCAL_PREF_KM = 20;
-  const CLOSE_KM = 12;
-  const KEEP_LOCAL_IF_MAJOR_BEYOND_KM = 18;
+
+  let landmark: MajorCity | null = null;
+  let landmarkDist = Infinity;
+  for (const town of LANDMARK_TOWNS) {
+    const d = haversineKm(lat, lon, town.lat, town.lon);
+    if (d <= LANDMARK_RADIUS_KM && d < landmarkDist) {
+      landmark = town;
+      landmarkDist = d;
+    }
+  }
+  if (landmark) return canonicalCity(landmark);
 
   let bestMajorInMetro: MajorCity | null = null;
   let bestMajorDist = Infinity;
   let nearestMajor: MajorCity | null = null;
   let nearestMajorDist = Infinity;
 
-  let bestClose: MajorCity | null = null;
   let bestLocal: MajorCity | null = null;
   let nearestAny: MajorCity = ALL_CITIES[0];
   let nearestAnyDist = Infinity;
@@ -121,9 +135,6 @@ export function findNearestMajorCity(
     if (dist < nearestAnyDist) {
       nearestAnyDist = dist;
       nearestAny = city;
-    }
-    if (dist <= CLOSE_KM && (!bestClose || city.population > bestClose.population)) {
-      bestClose = city;
     }
     if (dist <= LOCAL_PREF_KM && (!bestLocal || city.population > bestLocal.population)) {
       bestLocal = city;
@@ -148,13 +159,24 @@ export function findNearestMajorCity(
     }
   }
 
-  if (bestClose && bestMajorDist > KEEP_LOCAL_IF_MAJOR_BEYOND_KM) {
-    return canonicalCity(bestClose);
-  }
   if (bestMajorInMetro) return canonicalCity(bestMajorInMetro);
   if (nearestMajor && nearestMajorDist <= MAJOR_FALLBACK_KM) return canonicalCity(nearestMajor);
   if (bestLocal) return canonicalCity(bestLocal);
   return canonicalCity(nearestAny);
+}
+
+const snapCache = new Map<string, MajorCity>();
+
+function snapPointCached(lat: number, lon: number, minPopulation: number): MajorCity {
+  const qLat = Math.round(lat * 100) / 100;
+  const qLon = Math.round(lon * 100) / 100;
+  const key = `${minPopulation}|${qLat}|${qLon}`;
+  let city = snapCache.get(key);
+  if (!city) {
+    city = findNearestMajorCity(qLat, qLon, minPopulation);
+    snapCache.set(key, city);
+  }
+  return city;
 }
 
 function toIsoDate(ms: number): string {
@@ -180,8 +202,6 @@ function parseLocalDateEnd(iso: string): number | null {
 }
 
 interface RawCluster {
-  latSum: number;
-  lonSum: number;
   count: number;
   startDate: number;
   endDate: number;
@@ -235,46 +255,28 @@ export function buildTravelData(
   const fromMs = parseLocalDateStart(options.dateFrom);
   const toMs = parseLocalDateEnd(options.dateTo);
 
-  // Cluster nearby points, but keep towns ~20 km apart (Da Nang vs Hội An) as separate stops.
-  // Consecutive stops that snap to the same city are merged again below.
+  // Each point snaps to its own city; consecutive points in the same city within 5 days form one stop.
+  // Neighbouring places (Nice and Monaco, Da Nang and Hội An) therefore stay separate.
   const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
-  const CLUSTER_RADIUS_KM = 18;
 
   const clusterPoints = (pts: PhotoPoint[]) => {
-    const clusters: RawCluster[] = [];
+    const out: { cluster: RawCluster; city: MajorCity; cityKey: string }[] = [];
     for (const pt of pts) {
-      const last = clusters[clusters.length - 1];
-      if (last && pt.timestamp - last.endDate <= FIVE_DAYS_MS) {
-        const cLat = last.latSum / last.count;
-        const cLon = last.lonSum / last.count;
-        if (haversineKm(cLat, cLon, pt.lat, pt.lon) <= CLUSTER_RADIUS_KM) {
-          last.latSum += pt.lat;
-          last.lonSum += pt.lon;
-          last.count += 1;
-          last.endDate = pt.timestamp;
-          continue;
-        }
+      const city = snapPointCached(pt.lat, pt.lon, options.minPopulation);
+      const cityKey = `${city.name}|${city.countryCode}`;
+      const last = out[out.length - 1];
+      if (last && last.cityKey === cityKey && pt.timestamp - last.cluster.endDate <= FIVE_DAYS_MS) {
+        last.cluster.count += 1;
+        last.cluster.endDate = pt.timestamp;
+        continue;
       }
-      clusters.push({
-        latSum: pt.lat,
-        lonSum: pt.lon,
-        count: 1,
-        startDate: pt.timestamp,
-        endDate: pt.timestamp,
+      out.push({
+        cluster: { count: 1, startDate: pt.timestamp, endDate: pt.timestamp },
+        city,
+        cityKey,
       });
     }
-    return clusters.map((c) => {
-      const city = findNearestMajorCity(
-        c.latSum / c.count,
-        c.lonSum / c.count,
-        options.minPopulation,
-      );
-      return {
-        cluster: c,
-        city,
-        cityKey: `${city.name}|${city.countryCode}`,
-      };
-    });
+    return out;
   };
 
   // Compute allCityOptions from the full dataset so the "Hide home city" dropdown stays stable
@@ -369,7 +371,7 @@ export function buildTravelData(
         prev.cityKey === next.cityKey &&
         cur.cityKey !== prev.cityKey &&
         gapAcross <= ONE_DAY_MS &&
-        curDuration <= 6 * 60 * 60 * 1000 &&
+        curDuration < THREE_HOURS_MS &&
         (cur.photoCount <= 3 || haversineKm(prev.lat, prev.lon, cur.lat, cur.lon) > 300)
       ) {
         prev.endDate = Math.max(prev.endDate, next.endDate);
