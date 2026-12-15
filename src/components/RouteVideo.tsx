@@ -340,7 +340,10 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
           <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-slate-200">
-                Speed: <span className="text-sky-400">{legSeconds.toFixed(1)}s</span> per leg
+                Plane speed: <span className="text-sky-400">{legSeconds.toFixed(1)}s</span> / leg
+                <span className="ml-1.5 text-[11px] font-normal text-slate-400">
+                  (train/boat quicker, car/bus quickest)
+                </span>
               </span>
               <span className="text-[11px] text-slate-400">Total ~{runSeconds}s</span>
             </div>

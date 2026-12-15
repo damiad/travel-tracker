@@ -42,6 +42,14 @@ export interface ModeStyle {
   dashed: boolean;
 }
 
+const MODE_DURATION_FACTOR: Record<TransportMode, number> = {
+  plane: 1.0,
+  train: 0.72,
+  boat: 0.72,
+  car: 0.5,
+  road: 0.5,
+};
+
 export function defaultTransportMode(km: number): TransportMode {
   if (km < 120) return 'car';
   if (km < 450) return 'train';
@@ -78,6 +86,8 @@ export interface RouteLeg {
   toIndex: number;
   mode: TransportMode;
   km: number;
+  startMs: number;
+  durationMs: number;
   camera: Camera;
 }
 
@@ -190,18 +200,24 @@ export function buildTimeline(
 
   const legs: RouteLeg[] = [];
   let totalKm = 0;
+  let cursorMs = INTRO_MS;
   for (let i = 1; i < stops.length; i++) {
     const a = stops[i - 1];
     const b = stops[i];
     const km = haversineKm(a.lat, a.lon, b.lat, b.lon);
+    const mode = modes[b.id] ?? defaultTransportMode(km);
+    const durationMs = legMs * MODE_DURATION_FACTOR[mode];
     totalKm += km;
     legs.push({
       fromIndex: i - 1,
       toIndex: i,
-      mode: modes[b.id] ?? defaultTransportMode(km),
+      mode,
       km,
+      startMs: cursorMs,
+      durationMs,
       camera: cameraFor([points[i - 1], points[i]], width, height),
     });
+    cursorMs += durationMs;
   }
 
   return {
@@ -210,7 +226,7 @@ export function buildTimeline(
     legs,
     overview: cameraFor(points, width, height),
     legMs,
-    totalMs: INTRO_MS + legs.length * legMs + OUTRO_MS,
+    totalMs: cursorMs + OUTRO_MS,
     totalKm,
     countryCount: new Set(stops.map((s) => s.countryCode)).size,
     width,
@@ -226,12 +242,13 @@ type Position =
 
 function locate(t: number, tl: RouteTimeline): Position | null {
   if (t < INTRO_MS) return { kind: 'intro' };
-  const legsEnd = INTRO_MS + tl.legs.length * tl.legMs;
-  if (t < legsEnd) {
-    const rel = t - INTRO_MS;
-    const index = Math.floor(rel / tl.legMs);
-    return { kind: 'leg', index, local: (rel - index * tl.legMs) / tl.legMs };
+  for (let i = 0; i < tl.legs.length; i++) {
+    const leg = tl.legs[i];
+    if (t < leg.startMs + leg.durationMs) {
+      return { kind: 'leg', index: i, local: (t - leg.startMs) / leg.durationMs };
+    }
   }
+  const legsEnd = tl.totalMs - OUTRO_MS;
   if (t < tl.totalMs) return { kind: 'outro', progress: (t - legsEnd) / OUTRO_MS };
   return null;
 }
