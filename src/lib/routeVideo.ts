@@ -42,6 +42,12 @@ export interface ModeStyle {
   dashed: boolean;
 }
 
+export function defaultTransportMode(km: number): TransportMode {
+  if (km < 120) return 'car';
+  if (km < 450) return 'train';
+  return 'plane';
+}
+
 export const TRANSPORT_MODES: ModeStyle[] = [
   { id: 'plane', label: 'Plane', icon: '✈️', color: '#7dd3fc', dashed: true },
   { id: 'train', label: 'Train', icon: '🚆', color: '#c084fc', dashed: false },
@@ -190,7 +196,7 @@ export function buildTimeline(
     legs.push({
       fromIndex: i - 1,
       toIndex: i,
-      mode: modes[b.id] ?? 'plane',
+      mode: modes[b.id] ?? defaultTransportMode(km),
       km,
       camera: cameraFor([points[i - 1], points[i]], width, height),
     });

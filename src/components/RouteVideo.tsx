@@ -3,6 +3,7 @@ import { Download, Pencil, Play, Square, Video, X } from 'lucide-react';
 import { getCountryFlag, getCountryName, searchCities } from '../lib/geo';
 import {
   buildTimeline,
+  defaultTransportMode,
   drawFrame,
   TRANSPORT_MODES,
   type RouteStop,
@@ -214,8 +215,9 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
             Route video
           </h3>
           <p className="text-xs text-slate-400">
-            Tick the stops, then pick how you travelled into each one (plane by default). Everything
-            is rendered on your device; nothing is uploaded.
+            Tick the stops, then pick how you travelled into each one (auto-picked by distance: car
+            &lt;120 km, train &lt;450 km, plane for longer legs). Everything is rendered on your
+            device; nothing is uploaded.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -359,8 +361,10 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
           <div className="max-h-[520px] space-y-1.5 overflow-y-auto pr-1">
             {visits.map((v, i) => {
               const included = !excluded.has(v.id);
-              const isFirst = included && stops[0]?.id === v.id;
-              const mode = modes[v.id] ?? 'plane';
+              const stopIdx = included ? stops.findIndex((s) => s.id === v.id) : -1;
+              const isFirst = stopIdx === 0;
+              const leg = stopIdx > 0 ? timeline.legs[stopIdx - 1] : null;
+              const mode = modes[v.id] ?? (leg ? defaultTransportMode(leg.km) : 'plane');
               const ov = overrides[v.id];
               const displayName = ov ? ov.name : v.cityName;
               const displayCountryCode = ov ? ov.countryCode : v.countryCode;
