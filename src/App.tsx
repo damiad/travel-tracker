@@ -20,7 +20,18 @@ import { WorldMap } from './components/WorldMap';
 import { extractPhotoPoints, parseImportedText, parseImportHash } from './lib/exif';
 import { buildTravelData, getCountryFlag } from './lib/geo';
 import { generateSamplePoints } from './lib/sampleData';
-import { clearSavedPoints, loadSavedPoints, savePoints } from './lib/storage';
+import {
+  clearSavedPoints,
+  loadSavedPoints,
+  loadSavedVisitedMap,
+  savePoints,
+  saveVisitedMap,
+} from './lib/storage';
+import {
+  buildVisitedMapTravelData,
+  parseVisitedMapZip,
+  type VisitedMapCity,
+} from './lib/visitedMap';
 import type { PhotoPoint, ProcessingProgress } from './types';
 
 type Tab = 'all' | 'journey' | 'cities' | 'countries';
@@ -63,19 +74,26 @@ function downloadTextFile(filename: string, content: string, mime: string) {
 }
 
 export default function App() {
+  const initialVisitedMap = useMemo(() => loadSavedVisitedMap(), []);
   const initial = useMemo(() => {
     const saved = loadSavedPoints();
     if (saved && saved.points.length > 0) return saved;
     return { points: generateSamplePoints(), isSample: true };
   }, []);
 
+  const [visitedMapCities, setVisitedMapCities] = useState<VisitedMapCity[] | null>(
+    initialVisitedMap,
+  );
   const [points, setPoints] = useState<PhotoPoint[]>(initial.points);
-  const [isSample, setIsSample] = useState<boolean>(initial.isSample);
+  const [isSample, setIsSample] = useState<boolean>(
+    initialVisitedMap ? false : initial.isSample,
+  );
   const [minPopulation, setMinPopulation] = useState<number>(250_000);
   const [homeCityKey, setHomeCityKey] = useState<string>('');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [activeTab, setActiveTab] = useState<Tab>('all');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [selectedCityKey, setSelectedCityKey] = useState<string | null>(null);
   const [showRoute, setShowRoute] = useState<boolean>(true);
   const [citySearch, setCitySearch] = useState<string>('');
@@ -90,15 +108,37 @@ export default function App() {
     isProcessing: false,
   });
 
-  const travel = useMemo(
-    () =>
-      buildTravelData(points, {
-        minPopulation,
+  const travel = useMemo(() => {
+    if (visitedMapCities && visitedMapCities.length > 0) {
+      return buildVisitedMapTravelData(visitedMapCities, {
         homeCityKey: homeCityKey || null,
         dateFrom,
         dateTo,
-      }),
-    [points, minPopulation, homeCityKey, dateFrom, dateTo],
+      });
+    }
+    return buildTravelData(points, {
+      minPopulation,
+      homeCityKey: homeCityKey || null,
+      dateFrom,
+      dateTo,
+    });
+  }, [visitedMapCities, points, minPopulation, homeCityKey, dateFrom, dateTo]);
+
+  const orderedCities = useMemo(() => {
+    const list = [...travel.cities];
+    list.sort((a, b) =>
+      sortOrder === 'asc' ? a.firstVisit - b.firstVisit : b.lastVisit - a.lastVisit,
+    );
+    return list;
+  }, [travel.cities, sortOrder]);
+
+  const mapCities = useMemo(
+    () => travel.cities.filter((c) => c.lat !== 0 || c.lon !== 0),
+    [travel.cities],
+  );
+  const mapVisits = useMemo(
+    () => travel.visits.filter((v) => v.lat !== 0 || v.lon !== 0),
+    [travel.visits],
   );
 
   const mergeNewPoints = (extracted: PhotoPoint[], note: string) => {
@@ -125,11 +165,39 @@ export default function App() {
   const handleFilesSelected = async (files: File[]) => {
     setImportNote(null);
 
-    // Also allow dropping/selecting a single JSON or CSV/TXT export file
+    // Handle Visited Map .zip or places.csv directly
     if (
       files.length === 1 &&
-      /\.(json|csv|txt)$/i.test(files[0].name)
+      (/\.(zip|csv)$/i.test(files[0].name) ||
+        files[0].type === 'application/zip' ||
+        files[0].type === 'application/x-zip-compressed')
     ) {
+      try {
+        const parsed = await parseVisitedMapZip(files[0]);
+        if (parsed.length === 0) {
+          setImportNote('No visited cities found inside that file.');
+          return;
+        }
+        setVisitedMapCities(parsed);
+        saveVisitedMap(parsed);
+        setIsSample(false);
+        setSelectedCityKey(null);
+        setDateFrom('');
+        setDateTo('');
+        setHomeCityKey('');
+        setImportNote(
+          `Loaded ${parsed.length} visited cities from ${files[0].name}. Adjust the From / To dates below to filter.`,
+        );
+      } catch (err) {
+        setImportNote(
+          err instanceof Error ? err.message : 'Could not read that Visited Map archive.',
+        );
+      }
+      return;
+    }
+
+    // Also allow dropping/selecting a single JSON or TXT export file
+    if (files.length === 1 && /\.(json|txt)$/i.test(files[0].name)) {
       const text = await files[0].text();
       handleTextImported(text);
       return;
@@ -219,6 +287,7 @@ export default function App() {
 
   const handleLoadSample = () => {
     const sample = generateSamplePoints();
+    setVisitedMapCities(null);
     setPoints(sample);
     setIsSample(true);
     setHomeCityKey('');
@@ -230,6 +299,7 @@ export default function App() {
   };
 
   const handleClear = () => {
+    setVisitedMapCities(null);
     setPoints([]);
     setIsSample(false);
     setHomeCityKey('');
@@ -241,12 +311,13 @@ export default function App() {
   };
 
   const handleCopyCitiesList = async () => {
-    const text = travel.cities
+    const text = orderedCities
       .map(
         (c) =>
-          `${getCountryFlag(c.countryCode)} ${c.cityName}, ${c.countryName} (${c.visitCount} ${
-            c.visitCount === 1 ? 'visit' : 'visits'
-          }, ${c.totalDays}d)`,
+          `${getCountryFlag(c.countryCode)} ${c.cityName}, ${c.countryName} — ${formatDateRange(
+            c.firstVisit,
+            c.lastVisit,
+          )}`,
       )
       .join('\n');
     try {
@@ -319,23 +390,24 @@ export default function App() {
 
   const filteredCities = useMemo(() => {
     const q = citySearch.trim().toLowerCase();
-    if (!q) return travel.cities;
-    return travel.cities.filter(
+    if (!q) return orderedCities;
+    return orderedCities.filter(
       (c) =>
         c.cityName.toLowerCase().includes(q) || c.countryName.toLowerCase().includes(q),
     );
-  }, [travel.cities, citySearch]);
+  }, [orderedCities, citySearch]);
 
   const visitsByYear = useMemo(() => {
     const groups = new Map<string, typeof travel.visits>();
-    for (const v of travel.visits.slice().reverse()) {
+    const list = sortOrder === 'asc' ? travel.visits : travel.visits.slice().reverse();
+    for (const v of list) {
       const y = String(new Date(v.startDate).getFullYear());
       const arr = groups.get(y);
       if (arr) arr.push(v);
       else groups.set(y, [v]);
     }
     return Array.from(groups.entries());
-  }, [travel.visits]);
+  }, [travel.visits, sortOrder]);
 
   const isDateFiltered = Boolean(dateFrom || dateTo);
 
@@ -614,8 +686,8 @@ export default function App() {
             </button>
           </div>
           <WorldMap
-            cities={travel.cities}
-            visits={travel.visits}
+            cities={mapCities}
+            visits={mapVisits}
             selectedCityKey={selectedCityKey}
             onSelectCity={setSelectedCityKey}
             showRoute={showRoute}
@@ -652,20 +724,30 @@ export default function App() {
 
             {/* Controls */}
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300">
-                <span className="text-slate-500">Snap to:</span>
-                <select
-                  value={minPopulation}
-                  onChange={(e) => setMinPopulation(Number(e.target.value))}
-                  className="bg-transparent font-medium text-slate-100 focus:outline-none cursor-pointer"
-                >
-                  {POP_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value} className="bg-slate-900">
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <button
+                type="button"
+                onClick={() => setSortOrder((s) => (s === 'asc' ? 'desc' : 'asc'))}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-700 cursor-pointer"
+              >
+                Order: {sortOrder === 'asc' ? 'Oldest → Newest' : 'Newest → Oldest'}
+              </button>
+
+              {!visitedMapCities && (
+                <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300">
+                  <span className="text-slate-500">Snap to:</span>
+                  <select
+                    value={minPopulation}
+                    onChange={(e) => setMinPopulation(Number(e.target.value))}
+                    className="bg-transparent font-medium text-slate-100 focus:outline-none cursor-pointer"
+                  >
+                    {POP_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value} className="bg-slate-900">
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300">
                 <Home className="h-3.5 w-3.5 text-slate-500" />
@@ -707,7 +789,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {travel.cities.map((city) => {
+                    {orderedCities.map((city) => {
                       const isSelected = selectedCityKey === city.cityKey;
                       return (
                         <button

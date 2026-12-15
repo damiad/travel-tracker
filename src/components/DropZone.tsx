@@ -3,6 +3,7 @@ import {
   Check,
   ClipboardPaste,
   Copy,
+  FileArchive,
   FolderOpen,
   ImagePlus,
   Loader2,
@@ -68,6 +69,7 @@ export function DropZone({
   const [pasteText, setPasteText] = useState('');
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [copiedSyncUrl, setCopiedSyncUrl] = useState(false);
+  const zipInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -173,12 +175,13 @@ export function DropZone({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-            <ImagePlus className="h-4 w-4 text-sky-400" />
-            Import your photos
+            <FileArchive className="h-4 w-4 text-sky-400" />
+            Upload Visited Map (.zip) or photos
           </div>
           <p className="text-xs text-slate-400">
-            Pick photos, drop a folder on desktop, or sync your whole iPhone gallery at once with
-            an Apple Shortcut. Only GPS &amp; dates are read.
+            Upload your <code className="text-slate-200">visited-map-*.zip</code> export (or{' '}
+            <code className="text-slate-200">places.csv</code>) to view your chronological city
+            list &amp; map by date range — or select photos directly.
           </p>
           <div className="inline-flex items-center gap-1.5 pt-1 text-[11px] text-emerald-400">
             <ShieldCheck className="h-3.5 w-3.5" />
@@ -190,8 +193,18 @@ export function DropZone({
           <button
             type="button"
             disabled={busy}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => zipInputRef.current?.click()}
             className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:bg-sky-400 disabled:opacity-50 cursor-pointer"
+          >
+            <FileArchive className="h-3.5 w-3.5" />
+            Upload Visited Map (.zip)
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
           >
             <ImagePlus className="h-3.5 w-3.5" />
             Select Photos
@@ -311,6 +324,16 @@ export function DropZone({
       )}
 
       {/* Use sr-only instead of hidden so mobile Safari fires change events reliably */}
+      <input
+        ref={zipInputRef}
+        type="file"
+        accept=".zip,.csv,application/zip,application/x-zip-compressed,text/csv"
+        className="sr-only"
+        onChange={(e) => {
+          handleFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
       <input
         ref={fileInputRef}
         type="file"
