@@ -18,13 +18,8 @@ const SIZES: Record<Aspect, { width: number; height: number }> = {
   landscape: { width: 1920, height: 1080 },
 };
 
-const SPEED_PRESETS = [
-  { label: 'Turbo', value: 0.4 },
-  { label: 'Fast', value: 0.9 },
-  { label: 'Normal', value: 1.6 },
-  { label: 'Slow', value: 2.5 },
-  { label: 'Cinematic', value: 4 },
-];
+const BASE_PLANE_SEC = 3.2; // 1x = 3.2s, 2x = 1.6s, 16x = 0.2s
+const SPEED_PRESETS = [1, 2, 4, 8, 12, 16];
 
 const RECORD_BITRATE = 6_000_000;
 
@@ -68,7 +63,7 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
   const downloadUrlRef = useRef<string | null>(null);
 
   const [aspect, setAspect] = useState<Aspect>('vertical');
-  const [legSeconds, setLegSeconds] = useState(1.6);
+  const [speed, setSpeed] = useState(2);
   const [showDates, setShowDates] = useState(true);
   const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
   const [modes, setModes] = useState<Record<string, TransportMode>>({});
@@ -181,10 +176,10 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
       buildTimeline(stops, modes, {
         width: size.width,
         height: size.height,
-        legMs: legSeconds * 1000,
+        legMs: (BASE_PLANE_SEC / speed) * 1000,
         showDates,
       }),
-    [stops, modes, size.width, size.height, legSeconds, showDates],
+    [stops, modes, size.width, size.height, speed, showDates],
   );
 
   useEffect(() => {
@@ -340,38 +335,35 @@ export function RouteVideo({ visits }: { visits: CityVisit[] }) {
           <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-slate-200">
-                Plane speed: <span className="text-sky-400">{legSeconds.toFixed(1)}s</span> / leg
-                <span className="ml-1.5 text-[11px] font-normal text-slate-400">
-                  (train/boat quicker, car/bus quickest)
-                </span>
+                Speed: <span className="text-sky-400">{Number.isInteger(speed) ? speed : speed.toFixed(1)}x</span>
               </span>
               <span className="text-[11px] text-slate-400">Total ~{runSeconds}s</span>
             </div>
             <input
               type="range"
-              min={0.3}
-              max={5}
-              step={0.1}
-              value={legSeconds}
+              min={1}
+              max={16}
+              step={0.5}
+              value={speed}
               disabled={busy}
-              onChange={(e) => setLegSeconds(Number(e.target.value))}
-              aria-label="Seconds per leg"
+              onChange={(e) => setSpeed(Number(e.target.value))}
+              aria-label="Video speed multiplier"
               className="w-full accent-sky-500 cursor-pointer disabled:opacity-50"
             />
             <div className="flex flex-wrap gap-1.5">
               {SPEED_PRESETS.map((p) => (
                 <button
-                  key={p.label}
+                  key={p}
                   type="button"
                   disabled={busy}
-                  onClick={() => setLegSeconds(p.value)}
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium cursor-pointer disabled:opacity-50 ${
-                    Math.abs(legSeconds - p.value) < 0.05
+                  onClick={() => setSpeed(p)}
+                  className={`rounded-md px-2.5 py-0.5 text-[11px] font-medium cursor-pointer disabled:opacity-50 ${
+                    Math.abs(speed - p) < 0.05
                       ? 'bg-sky-500 text-slate-950'
                       : 'border border-slate-800 bg-slate-900 text-slate-300 hover:text-white'
                   }`}
                 >
-                  {p.label} ({p.value}s)
+                  {p}x
                 </button>
               ))}
             </div>
