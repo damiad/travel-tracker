@@ -48,13 +48,47 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+/** Names travelers actually use, instead of the largest municipality in the same city. */
+const CANONICAL_CITY: Record<string, { name: string; lat: number; lon: number; population: number }> = {
+  'PH|Quezon City': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Caloocan City': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Makati City': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Mandaluyong City': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Pasay': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Pasig City': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Taguig': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Las Piñas': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Navotas': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|San Juan': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Parañaque': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Muntinlupa': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Marikina': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Valenzuela': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Malabon': { name: 'Manila', lat: 14.604, lon: 120.982, population: 1_600_000 },
+  'PH|Santol': { name: 'Angeles', lat: 15.15, lon: 120.583, population: 299_000 },
+  'PH|Angeles City': { name: 'Angeles', lat: 15.15, lon: 120.583, population: 299_000 },
+  'PH|Mabalacat City': { name: 'Angeles', lat: 15.15, lon: 120.583, population: 299_000 },
+};
+
+function canonicalCity(city: MajorCity): MajorCity {
+  const hit = CANONICAL_CITY[`${city.countryCode}|${city.name}`];
+  if (!hit) return city;
+  return {
+    name: hit.name,
+    countryCode: city.countryCode,
+    lat: hit.lat,
+    lon: hit.lon,
+    population: hit.population,
+  };
+}
+
 /**
- * Smart two-tier city snapping:
- * 1. If a major city (>= minPopulation) lies within 50 km, snap to it
- *    (preferring the most populous within 35 km so suburbs merge into their metro).
- * 2. Otherwise (e.g. smaller destinations like Sa Pa, Urubamba, Krabi far from any big metro),
- *    snap to the nearest town/city of any size in ALL_CITIES (preferring the most populous
- *    within 20 km) instead of jumping across borders to a distant metro.
+ * Snap a coordinate to the city a traveler would name:
+ * - A town you are actually in (within 12 km) is kept when the big metro center is
+ *   farther than 18 km, so Hội An stays Hội An instead of folding into Da Nang.
+ * - Otherwise snap to the largest city within 35 km (50 km fallback).
+ * - Metro Manila municipalities become Manila, and Santol / Mabalacat become Angeles.
+ * - Far from any major city, snap to the nearest town (Sa Pa, not a city across the border).
  */
 export function findNearestMajorCity(
   lat: number,
@@ -64,11 +98,15 @@ export function findNearestMajorCity(
   const METRO_RADIUS_KM = 35;
   const MAJOR_FALLBACK_KM = 50;
   const LOCAL_PREF_KM = 20;
+  const CLOSE_KM = 12;
+  const KEEP_LOCAL_IF_MAJOR_BEYOND_KM = 18;
 
   let bestMajorInMetro: MajorCity | null = null;
+  let bestMajorDist = Infinity;
   let nearestMajor: MajorCity | null = null;
   let nearestMajorDist = Infinity;
 
+  let bestClose: MajorCity | null = null;
   let bestLocal: MajorCity | null = null;
   let nearestAny: MajorCity = ALL_CITIES[0];
   let nearestAnyDist = Infinity;
@@ -84,16 +122,23 @@ export function findNearestMajorCity(
       nearestAnyDist = dist;
       nearestAny = city;
     }
-    if (dist <= LOCAL_PREF_KM) {
-      if (!bestLocal || city.population > bestLocal.population) {
-        bestLocal = city;
-      }
+    if (dist <= CLOSE_KM && (!bestClose || city.population > bestClose.population)) {
+      bestClose = city;
+    }
+    if (dist <= LOCAL_PREF_KM && (!bestLocal || city.population > bestLocal.population)) {
+      bestLocal = city;
     }
 
     if (city.population >= minPopulation) {
       if (dist <= METRO_RADIUS_KM) {
-        if (!bestMajorInMetro || city.population > bestMajorInMetro.population) {
+        // Most populous wins; equal population keeps the closer city (Angeles over Santol).
+        if (
+          !bestMajorInMetro ||
+          city.population > bestMajorInMetro.population ||
+          (city.population === bestMajorInMetro.population && dist < bestMajorDist)
+        ) {
           bestMajorInMetro = city;
+          bestMajorDist = dist;
         }
       }
       if (dist < nearestMajorDist) {
@@ -103,10 +148,13 @@ export function findNearestMajorCity(
     }
   }
 
-  if (bestMajorInMetro) return bestMajorInMetro;
-  if (nearestMajor && nearestMajorDist <= MAJOR_FALLBACK_KM) return nearestMajor;
-  if (bestLocal) return bestLocal;
-  return nearestAny;
+  if (bestClose && bestMajorDist > KEEP_LOCAL_IF_MAJOR_BEYOND_KM) {
+    return canonicalCity(bestClose);
+  }
+  if (bestMajorInMetro) return canonicalCity(bestMajorInMetro);
+  if (nearestMajor && nearestMajorDist <= MAJOR_FALLBACK_KM) return canonicalCity(nearestMajor);
+  if (bestLocal) return canonicalCity(bestLocal);
+  return canonicalCity(nearestAny);
 }
 
 function toIsoDate(ms: number): string {
@@ -187,9 +235,10 @@ export function buildTravelData(
   const fromMs = parseLocalDateStart(options.dateFrom);
   const toMs = parseLocalDateEnd(options.dateTo);
 
-  // Step 1: Spatially + temporally cluster consecutive photos (within 50 km and 5 days)
+  // Cluster nearby points, but keep towns ~20 km apart (Da Nang vs Hội An) as separate stops.
+  // Consecutive stops that snap to the same city are merged again below.
   const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
-  const CLUSTER_RADIUS_KM = 50;
+  const CLUSTER_RADIUS_KM = 18;
 
   const clusterPoints = (pts: PhotoPoint[]) => {
     const clusters: RawCluster[] = [];
