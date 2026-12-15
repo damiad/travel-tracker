@@ -18,13 +18,22 @@ function polygonRings(geom: Geometry): Coord[][] {
 }
 
 function normalizeRing(ring: Coord[]): Coord[] {
-  return ring.map(([lon, lat], i) => {
-    const prev = ring[i > 0 ? i - 1 : ring.length - 1][0];
-    const next = ring[i + 1 < ring.length ? i + 1 : 0][0];
-    if (lon <= -179.9 && (prev > 90 || next > 90)) return [180, lat];
-    if (lon >= 179.9 && (prev < -90 || next < -90)) return [-180, lat];
-    return [lon, lat];
-  });
+  if (ring.length < 3) return ring;
+  const out: Coord[] = [[ring[0][0], ring[0][1]]];
+  for (let i = 1; i < ring.length; i++) {
+    let lon = ring[i][0];
+    const prev = out[i - 1][0];
+    while (lon - prev > 180) lon -= 360;
+    while (lon - prev < -180) lon += 360;
+    out.push([lon, ring[i][1]]);
+  }
+  const delta = out[out.length - 1][0] - out[0][0];
+  if (Math.abs(delta) > 180) {
+    out.push([out[out.length - 1][0], -85], [out[0][0], -85]);
+  }
+  const avg = out.reduce((s, p) => s + p[0], 0) / out.length;
+  const shift = -Math.round(avg / 360) * 360;
+  return shift ? out.map(([lon, lat]) => [lon + shift, lat]) : out;
 }
 
 const LAND_RINGS = (
