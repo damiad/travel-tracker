@@ -411,8 +411,15 @@ export function buildTravelData(
         break;
       }
 
-      // Case 2: Brief pass-through transit stop A -> T -> C (< 3h, <= 2 points) on a travel day
+      // Case 2: Brief ground pass-through transit stop A -> T -> C (< 3h, <= 2 points) on a travel day.
+      // Keep flight layovers/landings (different country from both neighbors, or >= 400 km from both).
+      const distPrev = haversineKm(prev.lat, prev.lon, cur.lat, cur.lon);
+      const distNext = haversineKm(cur.lat, cur.lon, next.lat, next.lon);
+      const isFlightLayover =
+        (cur.countryCode !== prev.countryCode && cur.countryCode !== next.countryCode) ||
+        (distPrev >= 400 && distNext >= 400);
       if (
+        !isFlightLayover &&
         prev.cityKey !== next.cityKey &&
         gapAcross <= ONE_DAY_MS &&
         curDuration < THREE_HOURS_MS &&

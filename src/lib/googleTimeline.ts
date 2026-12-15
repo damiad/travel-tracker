@@ -4,7 +4,7 @@ import type { PhotoPoint } from '../types';
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
-const MIN_VISIT_MS = 4 * 60 * 60 * 1000; // Stops shorter than 4 hours are transit, not visits
+const MIN_VISIT_MS = 45 * 60 * 1000; // Keep airport layovers & short stops (>=45 min), drop brief transit pings
 const MIN_MOVE_KM = 15;
 
 function parseLatLng(val: unknown): { lat: number; lon: number } | null {
