@@ -52,7 +52,8 @@ npm run build        # tsc -b && vite build; must pass before every commit
 
 ## Git & deployment workflow
 
-- **Finish the job: merge to `main`.** Work on a feature branch named `cursor/<descriptive-name>-0976`, open a PR for the record, then merge it to `main`. A PR must not stay open once the change is done.
+- **Always merge to `main` when the change is done, without waiting for confirmation.** Work on a feature branch named `cursor/<descriptive-name>-0976`, open a PR, and merge it into `main` in the same run. Do not leave PRs open for approval or a "say the word" step.
+- Merge with `git merge --no-ff` into `main`, then `git push origin main`. This keeps the merge commit visible in history.
 - After merging, delete the feature branch on the remote and locally (`git push origin --delete <branch>`, `git branch -d <branch>`).
 - One logical change per commit, with a descriptive message.
 - Run `npm run build` before committing. Do not commit `node_modules`, `dist`, or `*.tsbuildinfo`.
