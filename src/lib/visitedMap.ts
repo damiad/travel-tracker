@@ -451,6 +451,7 @@ export function buildVisitedMapTravelData(
     if (existing) {
       existing.cityCount += 1;
       existing.visitCount += c.visitCount;
+      existing.totalDays += c.totalDays;
       existing.photoCount += c.photoCount;
       existing.cities.push(c.cityName);
     } else {
@@ -459,6 +460,7 @@ export function buildVisitedMapTravelData(
         countryName: c.countryName,
         cityCount: 1,
         visitCount: c.visitCount,
+        totalDays: c.totalDays,
         photoCount: c.photoCount,
         cities: [c.cityName],
       });
@@ -466,7 +468,7 @@ export function buildVisitedMapTravelData(
   }
 
   const countries = Array.from(countryMap.values()).sort(
-    (a, b) => b.cityCount - a.cityCount || b.photoCount - a.photoCount,
+    (a, b) => b.totalDays - a.totalDays || b.cityCount - a.cityCount || b.photoCount - a.photoCount,
   );
 
   return {

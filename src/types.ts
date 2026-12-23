@@ -49,6 +49,7 @@ export interface CountrySummary {
   countryName: string;
   cityCount: number;
   visitCount: number;
+  totalDays: number;
   photoCount: number;
   cities: string[];
 }
