@@ -13,6 +13,7 @@ import {
   Trash2,
   Video,
 } from 'lucide-react';
+import { CountriesView } from './components/CountriesView';
 import { DropZone } from './components/DropZone';
 import { extractPhotoPoints, parseImportedText, parseImportHash } from './lib/exif';
 import { buildTravelData, getCountryFlag } from './lib/geo';
@@ -956,32 +957,7 @@ export default function App() {
             </div>
           )}
 
-          {activeTab === 'countries' && (
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {travel.countries.map((country) => (
-                <div
-                  key={country.countryCode}
-                  className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="text-sm font-semibold text-white">
-                      {getCountryFlag(country.countryCode)} {country.countryName}
-                    </div>
-                    <span className="text-xs text-slate-400">
-                      {country.cityCount} {country.cityCount === 1 ? 'city' : 'cities'}
-                    </span>
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    {country.cities.join(' · ')}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    {country.visitCount} {country.visitCount === 1 ? 'visit' : 'visits'} ·{' '}
-                    {country.photoCount} photos
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          {activeTab === 'countries' && <CountriesView countries={travel.countries} />}
         </section>
       </div>
     </div>
